@@ -16,6 +16,23 @@ FIRST = ["--no-first-run", "--no-default-browser-check"]
 SAVER = {"performance_tuning": {"high_efficiency_mode": {"state": 2, "aggressiveness": 2}}}
 
 
+def breakdown(b):
+    """RAM (USS, MB) per jenis proses, untuk mencari bagian yang bisa dihemat."""
+    out = {}
+    for p in b.tree():
+        try:
+            args = p.cmdline()
+            kind = next((a[7:] for a in args if a.startswith("--type=")), "browser")
+            if "--extension-process" in args:
+                kind = "ekstensi"
+            elif kind == "utility":
+                kind = next((a.split("=")[1] for a in args if a.startswith("--utility-sub-type=")), kind)
+            out.setdefault(kind, []).append(round(p.memory_full_info().uss / 2**20))
+        except psutil.NoSuchProcess:
+            pass
+    return out
+
+
 def cpu(b):
     times = {}
     for p in b.tree():
@@ -44,13 +61,13 @@ def measure(exe, switch, tabs, idle, state=None, extra=()):
             b.new_tab(f"http://s{i}.localhost:{WEB}/p.html?{i}")
             time.sleep(0.5)
         time.sleep(15)
-        row["awal"] = memory(b)
+        row["awal"], row["rincian_awal"] = memory(b), breakdown(b)
         start = cpu(b)
         time.sleep(idle - 60)
         late = cpu(b)
         time.sleep(60)
         end = cpu(b)
-        row["diam"] = memory(b)
+        row["diam"], row["rincian_diam"] = memory(b), breakdown(b)
         row["cpu_menit_terakhir"] = used(late, end)
         row["cpu_selama_diam"] = used(start, end)
         saved = json.loads((profile / "Local State").read_text(encoding="utf-8")).get("performance_tuning", {})
