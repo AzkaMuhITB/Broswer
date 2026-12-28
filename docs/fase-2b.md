@@ -79,3 +79,15 @@ Uji 20 tab memakai batas yang dipendekkan (`--memory-manager=4,20`): 15 tab dile
 Pembanding yang adil adalah baris kedua: RAM turun sendiri saat browser didiamkan. Penghematan dari pelepasan tab sekitar 52%. Chrome belum diukur setelah didiamkan atau dengan Memory Saver-nya sudah bekerja, jadi angka 427 dan 1.267 tidak boleh dibandingkan langsung. Halamannya halaman uji lokal, sekali ukur.
 
 Jebakan binding `cef`: `on_before_resource_load` bawaannya CANCEL. Setiap `ResourceRequestHandler` harus menimpanya dengan `ReturnValue::CONTINUE`.
+
+## Sinkronisasi lokal bawaan Chromium: layak
+
+Diuji 28 Desember 2026 di Windows, [run 52229829157](https://github.com/AzkaMuhITB/Broswer/actions/runs/52229829157), dengan `--enable-local-sync-backend --local-sync-backend-dir=<folder>`. Ini jalur di balik kebijakan resmi `RoamingProfileSupportEnabled`, tanpa akun atau server Google.
+
+Dua profil Lincah yang dibuka **bergantian** dengan folder sama: bookmark, kata sandi situs, dan satu setelan (bilah bookmark) sampai di profil kedua. Hasil Chrome 159 sama. Ekstensi, riwayat, isian otomatis, dan tab belum diuji.
+
+Yang harus diselesaikan sebelum dipakai:
+
+- Semua data ada di satu berkas, `Default/profile.pb`. Dua PC yang menulis lewat folder cloud bisa saling menimpa, jadi berkas itu tidak boleh ditaruh langsung di folder cloud.
+- `profile.pb` memakai enkripsi keystore tanpa kata sandi pengguna. Anggap isinya terbuka bagi siapa pun yang memegang berkasnya.
+- Rancangan: `profile.pb` tetap lokal; Rust menggabungkan entitas dari perangkat lain saat browser tertutup, lalu menulis salinan terenkripsi per perangkat ke folder cloud seperti `browser-sync` sekarang. Akibatnya data selain bookmark baru masuk saat Lincah dibuka ulang.
