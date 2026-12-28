@@ -1,0 +1,16 @@
+name: Mesin Chromium
+on:
+  push:
+    branches: [claude/beautiful-hypatia-iftw26]
+    paths: [".github/workflows/mesin.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  daftar:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./packaging/mesin.ps1 -List | Format-Table chromium, channel, date, sha1, file -AutoSize | Out-String -Width 260
