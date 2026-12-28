@@ -4,7 +4,7 @@ pelepasan tab. Bukti mentah ditulis ke results/gate2b.json.
 import argparse, functools, json, os, pathlib, shutil, sys, tempfile, time, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "gate2a"))
-from gate import OUT, WEB, Browser, memory, serve, shot  # noqa: E402
+from gate import OUT, WEB, Browser, memory, serve, shot, uia_buttons  # noqa: E402
 
 ID = "phkibihidabomfigidpgcijlhnmdeicf"
 PAGE = f"chrome-extension://{ID}/sync.html"
@@ -299,7 +299,7 @@ def check_lite(ev, app):
 
 @gate("profil_kedua")
 def check_second_profile(ev, app):
-    """Profil tambahan yang dibuka dari pemilih profil Chromium ikut dilayani, dengan data terpisah."""
+    """Profil tambahan yang dibuka dari menu profil Chromium ikut dilayani, dengan data terpisah."""
     profile = new_profile()
     (profile / "Profile 1").mkdir()
     (profile / "Local State").write_text(json.dumps({"profile": {"info_cache": {
@@ -309,12 +309,13 @@ def check_second_profile(ev, app):
     try:
         main = companion(b)
         old = {p["id"] for p in b.pages()}
-        picker = b.new_tab("chrome://profile-picker/")
-        time.sleep(4)
-        ev["pemilih"] = b.js(picker, "[location.href, typeof chrome.send]")
-        b.js(picker, f"chrome.send('launchSelectedProfile', [{json.dumps(str(profile / 'Profile 1'))}])")
-        time.sleep(8)
-        fresh = [p for p in b.pages() if p["id"] not in old and p["id"] != picker["id"]]
+        for name in ("You", "Kedua"):  # tombol avatar, lalu profil di menunya
+            buttons = uia_buttons(b)
+            ev[f"tombol_{name}"] = sorted({n for n, _ in buttons if n})[:60]
+            next(c for n, c in buttons if n == name or (name != "You" and name in n)).click_input()
+            time.sleep(4)
+        time.sleep(5)
+        fresh = [p for p in b.pages() if p["id"] not in old]
         ev["halaman_baru"] = [p["url"] for p in fresh]
         t = fresh[0]
         b.cdp(t, ("Page.navigate", {"url": PAGE}))
