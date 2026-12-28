@@ -2,6 +2,7 @@ name: Gate Windows
 on:
   push:
     branches: [fase-2a, claude/beautiful-hypatia-iftw26]
+    paths-ignore: ["docs/**", "tests/spike/**", ".github/workflows/spike.yml"]
   workflow_dispatch:
 permissions:
   contents: read
