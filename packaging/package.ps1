@@ -1,13 +1,22 @@
 # Menyusun folder aplikasi siap jalan: dist/Broswer
-param([Parameter(Mandatory)][string]$CefDir, [string]$Out = "dist/Broswer")
+# CefDir adalah folder distribusi CEF; bawaannya versi di mesin.json.
+param([string]$CefDir, [string]$Out = "dist/Broswer")
 $ErrorActionPreference = "Stop"
+if (-not $CefDir) { $CefDir = & "$PSScriptRoot/mesin.ps1" }
+
+# Kode kita memakai API CEF versi ini (CEF_API_VERSION_LAST di crate `cef`).
+$api = 15800
+$supported = Get-Content "$CefDir/include/cef_api_versions.h" -Raw
+if ($supported -notmatch 'CEF_API_VERSION_MIN\s+CEF_API_VERSION_(\d+)' -or [int]$Matches[1] -gt $api -or $supported -notmatch "CEF_API_VERSION_$api\b") {
+  throw "mesin ini tidak mendukung API CEF $api"
+}
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force "$Out/locales" | Out-Null
-Get-ChildItem $CefDir -File |
+Get-ChildItem "$CefDir/Release", "$CefDir/Resources", "$CefDir/CREDITS.html" -File |
   Where-Object { $_.Extension -in ".dll", ".pak", ".bin", ".dat" -or $_.Name -in "vk_swiftshader_icd.json", "CREDITS.html" } |
   Copy-Item -Destination $Out
-Copy-Item "$CefDir/locales/*.pak" "$Out/locales"
-Copy-Item "$CefDir/bootstrap.exe" "$Out/broswer.exe"
+Copy-Item "$CefDir/Resources/locales/*.pak" "$Out/locales"
+Copy-Item "$CefDir/Release/bootstrap.exe" "$Out/broswer.exe"
 
 # Nama dan ikon sendiri, supaya terpisah dari Chrome di Task Manager dan taskbar.
 $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(\d+)\.(\d+)\.(\d+)"')

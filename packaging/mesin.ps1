@@ -34,7 +34,7 @@ if ($Update) {
 }
 
 New-Item -ItemType Directory -Force $Cache | Out-Null
-$name = $pin.file -replace '\.tar\.bz2$'
+$name = $pin.file -replace '\.tar\.(bz2|xz)$'
 $dir = Join-Path (Resolve-Path $Cache) $name
 if (-not (Test-Path "$dir/selesai")) {
   $archive = Join-Path $Cache $pin.file

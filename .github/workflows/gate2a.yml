@@ -50,7 +50,8 @@ jobs:
         run: |
           $lib = Get-ChildItem .cef -Recurse -Filter libcef.dll | Select-Object -First 1
           Get-ChildItem $lib.Directory | Select-Object Name, Length | Format-Table -AutoSize
-          ./packaging/package.ps1 -CefDir $lib.Directory.FullName
+          ./packaging/package.ps1
+          Get-Content packaging/mesin.json
           "CEF_DIR=$($lib.Directory.FullName)" >> $env:GITHUB_ENV
       - name: Uji unit
         shell: pwsh

@@ -19,8 +19,7 @@ Build dan uji berjalan di GitHub Actions (`Gate Windows`). Di Windows lokal:
 ```powershell
 $env:CEF_PATH = "$PWD\.cef"
 cargo build --release -p broswer --lib
-$cef = (Get-ChildItem .cef -Recurse -Filter libcef.dll | Select-Object -First 1).DirectoryName
-./packaging/package.ps1 -CefDir $cef
+./packaging/package.ps1
 dist\Broswer\broswer.exe
 ```
 
