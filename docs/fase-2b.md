@@ -148,3 +148,12 @@ Batas pembacaannya:
 ## Sinkronisasi lokal bawaan Chromium: tidak dipakai
 
 Secara teknis berfungsi di Chromium 158: bookmark, kata sandi situs, dan satu setelan berpindah antar profil ([run 52229829157](https://github.com/AzkaMuhITB/Broswer/actions/runs/52229829157)). Namun fitur ini [dihapus mulai Chromium 161](https://github.com/chromium/chromium/blob/main/components/policy/resources/templates/policy_definitions/Miscellaneous/RoamingProfileSupportEnabled.yaml). Memakainya berarti nanti harus memilih antara sinkronisasi dan pembaruan keamanan. Isinya, termasuk kata sandi, juga hanya dienkripsi dengan kunci di berkas yang sama.
+
+## Pembaruan otomatis
+
+- Broswer memeriksa `releases/latest/download/pembaruan.txt` 1 menit setelah dibuka, lalu tiap 6 jam. Baris pertamanya tanda tangan ECDSA P-256 atas baris kedua, yaitu versi, ukuran, dan SHA-256 paket. Pemeriksaannya memakai CNG bawaan Windows, jadi tanpa dependency baru.
+- Kunci publik ada di `packaging/kunci-publik.txt`. Kunci rahasianya hanya di secret GitHub `PEMBARUAN_KUNCI`, dibuat dan dipasang oleh pemilik. Kalau hilang, kunci baru harus dipasang di kode dan semua laptop mengunduh manual sekali.
+- Paket diekstrak ke `.pembaruan/siap` di folder aplikasi, lalu ditukar sebelum Chromium dimuat dan hanya bila tidak ada Broswer lain yang berjalan dari folder itu. Kalau versi baru tidak sampai membuka jendela, versi lama dipulihkan saat dibuka lagi dan versi itu tidak diunduh ulang.
+- Batasnya: kalau `broswer.exe` atau `broswer.dll` versi baru sendiri tidak bisa dimuat, kode pemulihan juga tidak berjalan. Karena itu rilis hanya dibuat setelah semua gate lulus.
+- Merilis: commit dengan `[rilis]` di pesannya. Angka keempat versi adalah nomor run, jadi selalu naik.
+- Dijaga oleh gate `pembaruan_otomatis`.
