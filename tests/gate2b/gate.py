@@ -255,6 +255,14 @@ def check_import(ev, app, chrome):
         os.environ["LOCALAPPDATA"] = before
     try:
         t = companion(b)
+        # Tombolnya baru tampil setelah daftar profil dimuat; pengguna juga tidak bisa menekannya sebelum itu.
+        for _ in range(20):
+            if b.js(t, "document.getElementById('importNow').checkVisibility()"):
+                break
+            time.sleep(0.5)
+        else:
+            ev["alasan"] = "tombol impor tidak pernah tampil"
+            return False
         for turn in ("pertama", "kedua"):
             b.js(t, "document.getElementById('importNow').click()")
             time.sleep(3)
