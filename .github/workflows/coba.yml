@@ -1,0 +1,25 @@
+name: Coba
+on:
+  push:
+    branches: [claude/beautiful-hypatia-iftw26]
+    paths: [".github/workflows/coba.yml", "tests/coba/**"]
+permissions:
+  contents: read
+jobs:
+  coba:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        sandi: [asli, kosong]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        env: { PYTHONUTF8: "1", PYTHONIOENCODING: utf-8, GH_TOKEN: "${{ github.token }}" }
+        run: |
+          pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
+          gh release download v0.5.0.34 -p "*.zip"
+          mkdir app; tar.exe -xf Broswer-0.5.0.34.zip -C app
+          if ("${{ matrix.sandi }}" -eq "kosong") { net accounts /minpwlen:0; Set-LocalUser $env:USERNAME -Password ([securestring]::new()); "ganti: $?" }
+          python tests/coba/sandi.py app/broswer.exe
