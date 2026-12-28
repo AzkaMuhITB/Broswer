@@ -19,7 +19,9 @@ pub fn set_memory_saver(enabled: bool) -> Result<(), String> {
     }
     let mut value = value_create().ok_or("value_create gagal")?;
     value.set_int(if enabled { ENABLED } else { DISABLED });
-    let mut error = CefString::default();
+    // Bukan `CefString::default()`: itu menjadi pointer NULL dan CEF menolak
+    // panggilan tanpa pesan.
+    let mut error = CefString::from("");
     if manager.set_preference(Some(&name), Some(&mut value), Some(&mut error)) != 1 {
         return Err(format!("set_preference ditolak: {error}"));
     }
