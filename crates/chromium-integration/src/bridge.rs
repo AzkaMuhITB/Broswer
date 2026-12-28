@@ -12,16 +12,17 @@ use cef::*;
 pub const COMPANION_ID: &str = "phkibihidabomfigidpgcijlhnmdeicf";
 const PREFIX: &str = "https://broswer.internal/";
 
-/// Menerima jalur dan isi JSON, mengembalikan JSON. Bisa dipanggil dari
-/// beberapa thread, tidak pernah dari thread UI.
-pub type Handler = Arc<dyn Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;
+/// Menerima nama folder profil, jalur, dan isi JSON; mengembalikan JSON. Bisa
+/// dipanggil dari beberapa thread, tidak pernah dari thread UI.
+pub type Handler = Arc<dyn Fn(&str, &str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;
 
-pub fn new_handler(handler: Handler) -> RequestContextHandler {
-    BridgeContext::new(handler)
+pub fn new_handler(profile: String, handler: Handler) -> RequestContextHandler {
+    BridgeContext::new(profile, handler)
 }
 
 wrap_request_context_handler! {
     struct BridgeContext {
+        profile: String,
         handler: Handler,
     }
 
@@ -41,7 +42,7 @@ wrap_request_context_handler! {
             let allowed = request_initiator.is_some_and(|origin| {
                 origin.to_string().trim_end_matches('/') == companion_origin()
             });
-            Some(BridgeRequest::new(allowed.then(|| self.handler.clone()), path))
+            Some(BridgeRequest::new(allowed.then(|| self.handler.clone()), self.profile.clone(), path))
         }
     }
 }
@@ -49,6 +50,7 @@ wrap_request_context_handler! {
 wrap_resource_request_handler! {
     struct BridgeRequest {
         handler: Option<Handler>,
+        profile: String,
         path: String,
     }
 
@@ -70,7 +72,7 @@ wrap_resource_request_handler! {
             _frame: Option<&mut Frame>,
             _request: Option<&mut Request>,
         ) -> Option<ResourceHandler> {
-            Some(BridgeResponse::new(self.handler.clone(), self.path.clone(), Arc::default()))
+            Some(BridgeResponse::new(self.handler.clone(), self.profile.clone(), self.path.clone(), Arc::default()))
         }
     }
 }
@@ -85,6 +87,7 @@ struct Reply {
 wrap_resource_handler! {
     struct BridgeResponse {
         handler: Option<Handler>,
+        profile: String,
         path: String,
         reply: Arc<Mutex<Reply>>,
     }
@@ -97,7 +100,7 @@ wrap_resource_handler! {
             _callback: Option<&mut Callback>,
         ) -> i32 {
             let result = match &self.handler {
-                Some(handler) => (handler)(&self.path, &request.map(|r| body(r)).unwrap_or_default()),
+                Some(handler) => (handler)(&self.profile, &self.path, &request.map(|r| body(r)).unwrap_or_default()),
                 None => Err("ditolak".into()),
             };
             let mut reply = self.reply.lock().unwrap();

@@ -1,9 +1,8 @@
 //! Siklus hidup browser: membuka jendela dan keluar saat tab terakhir ditutup.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     path::PathBuf,
-    rc::Rc as Shared,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -12,22 +11,13 @@ use std::{
 
 use cef::*;
 
-use crate::{Config, bridge, prefs, switch_value};
-
-/// Request context profil utama yang membawa jembatan ke Rust.
-///
-/// Context global CEF tidak bisa diberi handler, jadi dipakai context lain
-/// dengan penyimpanan yang sama. Service worker hanya terlayani selama context
-/// ini hidup, dan harus dilepas sebelum CEF dimatikan.
-type BridgeContext = Shared<RefCell<Option<RequestContext>>>;
+use crate::{Config, Handler, prefs, profiles, switch_value};
 
 pub fn new_app(config: Config) -> App {
-    let context = BridgeContext::default();
-    let companion = config.companion.as_ref().map(|(dir, _)| dir.clone());
+    let (companion, handler) = config.companion.clone().unzip();
     BroswerApp::new(companion, config.fewer_processes, BroswerBrowserProcess::new(
         config,
-        BroswerClient::new(BroswerLifeSpan::new(Arc::default(), Cell::new(false), context.clone())),
-        context,
+        BroswerClient::new(BroswerLifeSpan::new(Arc::default(), Cell::new(false), handler)),
     ))
 }
 
@@ -80,7 +70,6 @@ wrap_browser_process_handler! {
     struct BroswerBrowserProcess {
         config: Config,
         client: Client,
-        context: BridgeContext,
     }
 
     impl BrowserProcessHandler {
@@ -88,18 +77,13 @@ wrap_browser_process_handler! {
             if let Some(Err(error)) = self.config.savers.map(prefs::set_savers) {
                 self.config.log_error(&format!("hemat daya tidak dapat diatur: {error}"));
             }
-            if let Some((_, handler)) = &self.config.companion {
-                let shared = request_context_cef_create_context_shared(
-                    request_context_get_global_context().as_mut(),
-                    Some(&mut bridge::new_handler(handler.clone())),
-                );
-                if shared.is_none() {
-                    self.config.log_error("jembatan ekstensi pendamping gagal dibuat");
-                }
-                self.context.replace(shared);
+            if let Some((_, handler)) = &self.config.companion
+                && !profiles::open_main(&self.config.profile, handler)
+            {
+                self.config.log_error("jembatan ekstensi pendamping gagal dibuat");
             }
             let url = command_line_get_global().and_then(|line| switch_value(&line, "url"));
-            open_window(&self.config, &self.client, &self.context, url.as_deref().unwrap_or(&self.config.start_url));
+            open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
         }
 
         // Aplikasi dijalankan lagi dengan profil yang sama.
@@ -109,7 +93,7 @@ wrap_browser_process_handler! {
             _current_directory: Option<&CefString>,
         ) -> i32 {
             let url = command_line.and_then(|line| switch_value(line, "url"));
-            open_window(&self.config, &self.client, &self.context, url.as_deref().unwrap_or(&self.config.start_url));
+            open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
             1
         }
 
@@ -136,24 +120,30 @@ wrap_life_span_handler! {
     struct BroswerLifeSpan {
         open: Arc<AtomicUsize>,
         quitting: Cell<bool>,
-        context: BridgeContext,
+        handler: Option<Handler>,
     }
 
     impl LifeSpanHandler {
-        fn on_after_created(&self, _browser: Option<&mut Browser>) {
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            if let (Some(browser), Some(handler)) = (browser, &self.handler) {
+                profiles::browser_opened(browser, handler);
+            }
             self.open.fetch_add(1, Ordering::Relaxed);
         }
 
-        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+        fn on_before_close(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                profiles::browser_closed(browser);
+            }
             if self.open.fetch_sub(1, Ordering::Relaxed) == 1 && !self.quitting.replace(true) {
-                self.context.take();
+                profiles::close_all();
                 quit_message_loop();
             }
         }
     }
 }
 
-fn open_window(config: &Config, client: &Client, context: &BridgeContext, url: &str) {
+fn open_window(config: &Config, client: &Client, url: &str) {
     let window_info = WindowInfo {
         runtime_style: RuntimeStyle::CHROME,
         ..Default::default()
@@ -167,7 +157,7 @@ fn open_window(config: &Config, client: &Client, context: &BridgeContext, url: &
         Some(&url.into()),
         Some(&BrowserSettings::default()),
         None,
-        context.borrow_mut().as_mut(),
+        profiles::context(&config.profile).as_mut(),
     );
     if created != 1 {
         config.log_error("jendela browser gagal dibuat");

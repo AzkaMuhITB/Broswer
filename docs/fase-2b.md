@@ -66,6 +66,10 @@ Perangkat yang baru bergabung mengikuti pengaturan yang sudah ada, bukan menimpa
 
 Mati secara bawaan. Situs tetap dimuat langsung dari server aslinya; tidak ada server perantara, karena perantara bisa membaca halaman dan login pengguna. Di browser, `companion/lite.js` memblokir domain iklan dan pelacak dari daftar pendek yang ditulis sendiri, dan mengirim `Save-Data: on` supaya situs yang mendukung mengirim gambar lebih kecil. `lite-page.js` dan `lite-page.css` menahan video otomatis dan animasi. Situs yang rusak bisa dikecualikan lewat klik kanan. Daftarnya jauh lebih pendek daripada daftar uBlock Origin.
 
+## Profil tambahan
+
+CEF hanya memanggil handler jembatan untuk profil yang punya context dengan handler. Dulu hanya profil "Default" yang punya, sehingga di profil lain sinkronisasi, manajer memori, mode Lite, dan impor mati. Sekarang `chromium-integration/src/profiles.rs` menyambungkan tiap profil saat jendela pertamanya terbuka dan melepasnya saat jendela terakhirnya tertutup. Keadaan sinkronisasi terpisah per profil; setelan hemat RAM dan mode Lite berlaku untuk semua profil. Broswer mulai di profil yang terakhir dipakai.
+
 ## Impor dari Chrome
 
 Tombol di halaman pengaturan menyalin bookmark dari profil Chrome di komputer yang sama (`Bookmarks` dan `AccountBookmarks`) dan menampilkan ekstensi Web Store yang belum terpasang. Sekali jalan, bukan sinkronisasi. Bookmark dengan judul dan alamat sama di folder yang sama dilewati, jadi impor bisa diulang. Kata sandi dan riwayat tidak dibaca. Kodenya di `crates/broswer/src/import.rs`.

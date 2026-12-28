@@ -4,7 +4,7 @@ use std::{sync::mpsc, time::Duration};
 
 use cef::*;
 
-use crate::Savers;
+use crate::{Savers, profiles};
 
 // components/performance_manager/public/user_tuning/prefs.h
 const MEMORY_SAVER_STATE: &str = "performance_tuning.high_efficiency_mode.state";
@@ -43,10 +43,11 @@ fn set_int(key: &str, wanted: i32) -> Result<(), String> {
 
 /// Nilai preferensi profil sebagai JSON. Yang tidak dikenal versi Chromium ini
 /// dilewati. Tidak boleh dipanggil dari thread UI.
-pub fn read_profile_prefs(names: &[&str]) -> Result<Vec<(String, String)>, String> {
+pub fn read_profile_prefs(profile: &str, names: &[&str]) -> Result<Vec<(String, String)>, String> {
+    let profile = profile.to_string();
     let names: Vec<String> = names.iter().map(|n| (*n).into()).collect();
     on_ui_thread(move || {
-        let context = request_context_get_global_context().ok_or("profil tidak tersedia")?;
+        let context = profiles::context(&profile).ok_or("profil tidak tersedia")?;
         let read = |name: String| {
             let mut value = context.preference(Some(&name.as_str().into()))?;
             let json = write_json(Some(&mut value), JsonWriterOptions::DEFAULT);
@@ -57,10 +58,10 @@ pub fn read_profile_prefs(names: &[&str]) -> Result<Vec<(String, String)>, Strin
 }
 
 /// Tidak boleh dipanggil dari thread UI.
-pub fn write_profile_pref(name: &str, json: &str) -> Result<(), String> {
-    let (key, json) = (name.to_string(), json.to_string());
+pub fn write_profile_pref(profile: &str, name: &str, json: &str) -> Result<(), String> {
+    let (profile, key, json) = (profile.to_string(), name.to_string(), json.to_string());
     on_ui_thread(move || {
-        let context = request_context_get_global_context().ok_or("profil tidak tersedia")?;
+        let context = profiles::context(&profile).ok_or("profil tidak tersedia")?;
         let name = CefString::from(key.as_str());
         if context.can_set_preference(Some(&name)) != 1 {
             return Err(format!("{key} tidak dapat diubah"));

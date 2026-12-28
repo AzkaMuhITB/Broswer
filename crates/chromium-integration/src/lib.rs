@@ -7,6 +7,7 @@
 mod bridge;
 mod browser;
 mod prefs;
+mod profiles;
 
 use std::{io::Write, path::PathBuf};
 
@@ -28,6 +29,8 @@ pub mod cef_entry {
 pub struct Config {
     /// Folder data pengguna. Harus khusus aplikasi ini.
     pub user_data_dir: PathBuf,
+    /// Folder profil di dalamnya yang dibuka saat mulai.
+    pub profile: String,
     /// Halaman yang dibuka bila tidak ada `--url`.
     pub start_url: String,
     /// Pilihan hemat daya dan RAM bawaan Chromium. `None` berarti ikuti yang
@@ -98,7 +101,7 @@ pub unsafe fn run(
     };
 
     let root = config.user_data_dir.to_string_lossy().into_owned();
-    let profile = config.user_data_dir.join("Default");
+    let profile = config.user_data_dir.join(&config.profile);
     let log = config.user_data_dir.join("broswer.log");
     let settings = Settings {
         no_sandbox: i32::from(!cfg!(feature = "sandbox")),

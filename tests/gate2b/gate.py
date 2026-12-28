@@ -297,6 +297,86 @@ def check_lite(ev, app):
         close(b, profile, "lite")
 
 
+@gate("profil_kedua")
+def check_second_profile(ev, app):
+    """Profil tambahan yang dibuka dari pemilih profil Chromium ikut dilayani, dengan data terpisah."""
+    profile = new_profile()
+    (profile / "Profile 1").mkdir()
+    (profile / "Local State").write_text(json.dumps({"profile": {"info_cache": {
+        "Default": {"name": "Utama"}, "Profile 1": {"name": "Kedua"}}}}), encoding="utf-8")
+    cloud = new_profile()
+    b = Browser(app, profile)
+    try:
+        main = companion(b)
+        old = {p["id"] for p in b.pages()}
+        picker = b.new_tab("chrome://profile-picker/")
+        time.sleep(4)
+        ev["pemilih"] = b.js(picker, "[location.href, typeof chrome.send]")
+        b.js(picker, f"chrome.send('launchSelectedProfile', [{json.dumps(str(profile / 'Profile 1'))}])")
+        time.sleep(8)
+        fresh = [p for p in b.pages() if p["id"] not in old and p["id"] != picker["id"]]
+        ev["halaman_baru"] = [p["url"] for p in fresh]
+        t = fresh[0]
+        b.cdp(t, ("Page.navigate", {"url": PAGE}))
+        time.sleep(4)
+        ev["layanan"] = b.js(t, "chrome.runtime.sendMessage({call: 'config'})")
+        b.js(t, "document.getElementById('lite').checked = true; document.querySelector('#liteForm button').click()")
+        time.sleep(3)
+        ev["aturan_lite"] = b.js(t, "chrome.declarativeNetRequest.getSessionRules().then(r => r.length)")
+        ev["alarm_memori"] = b.js(t, "chrome.alarms.getAll().then(a => a.map(x => x.name))")
+        # Sinkronisasi menyala hanya di profil kedua, dan bookmark-nya tidak masuk ke profil utama.
+        b.js(t, "chrome.bookmarks.create({parentId: '1', title: 'milik kedua', url: 'https://kedua.test/'})")
+        ev["nyalakan"] = b.js(t, "chrome.runtime.sendMessage({call: 'sync/enable', body: "
+                              + json.dumps({"folder": str(cloud), "passphrase": PASS, "name": "Kedua"}) + "})")
+        b.js(t, "chrome.runtime.sendMessage('sync')")
+        time.sleep(4)
+        ev["sinkron"] = [b.js(p, "chrome.runtime.sendMessage({call: 'config'}).then(r => r.result.sync)") for p in (main, t)]
+        ev["bookmark"] = [[x[1] for x in b.js(p, TREE) if x[2]] for p in (main, t)]
+        ev["berkas_awan"] = len(list(cloud.iterdir()))
+        ev["galat_halaman"] = b.js(t, "document.getElementById('error').textContent")
+        return (ev["layanan"] == {"result": {"sync": False, "memory": True}} and ev["aturan_lite"] == 3
+                and "memory" in ev["alarm_memori"] and ev["sinkron"] == [False, True]
+                and ev["bookmark"] == [[], ["milik kedua"]] and ev["berkas_awan"] == 1)
+    finally:
+        close(b, profile, "profil kedua")
+        ev["keluar_bersih"] = b.clean_exit
+
+
+@gate("hanya_profile_3")
+def check_only_profile_3(ev, app):
+    """Satu-satunya profil bukan "Default": Broswer mulai di situ dan impornya jalan."""
+    profile, local = new_profile(), new_profile()
+    (profile / "Profile 3").mkdir()
+    (profile / "Local State").write_text(json.dumps({"profile": {
+        "last_used": "Profile 3", "info_cache": {"Profile 3": {"name": "Saya"}}}}), encoding="utf-8")
+    source = local / "Google" / "Chrome" / "User Data" / "Default"
+    source.mkdir(parents=True)
+    (source / "Preferences").write_text("{}", encoding="utf-8")
+    (source / "Bookmarks").write_text(json.dumps({"roots": {"bookmark_bar": {"name": "b", "children": [
+        {"type": "url", "name": "satu", "url": "https://satu.test/"}]}}}), encoding="utf-8")
+    before, os.environ["LOCALAPPDATA"] = os.environ["LOCALAPPDATA"], str(local)
+    try:
+        b = Browser(app, profile)
+    finally:
+        os.environ["LOCALAPPDATA"] = before
+    try:
+        t = companion(b)
+        time.sleep(2)
+        ev["pilihan"] = b.js(t, "document.getElementById('profile').innerText")
+        b.js(t, "document.getElementById('importNow').click()")
+        time.sleep(3)
+        ev["impor"] = b.js(t, "document.getElementById('imported').textContent")
+        ev["galat"] = b.js(t, "document.getElementById('error').textContent")
+        b.cdp(t, ("Page.navigate", {"url": "chrome://version/"}))
+        time.sleep(3)
+        ev["profil"] = b.js(t, "document.getElementById('profile_path').textContent.trim().split('\\\\').pop()")
+        ev["default_dimuat"] = (profile / "Default" / "Preferences").exists()
+        return (ev["impor"].startswith("1 bookmark disalin") and ev["profil"] == "Profile 3"
+                and not ev["default_dimuat"] and not ev["galat"])
+    finally:
+        close(b, profile, "hanya profile 3")
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -350,6 +430,8 @@ def main():
     chrome = a.chrome if a.chrome and a.chrome.exists() else None
     check_import(app, chrome)
     check_lite(app)
+    check_second_profile(app)
+    check_only_profile_3(app)
     check_discard(app, chrome)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():

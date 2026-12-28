@@ -1,6 +1,7 @@
 //! Layanan Rust yang dipanggil ekstensi pendamping lewat jembatan.
 
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -30,6 +31,9 @@ struct Memory {
     tabs: Vec<Tab>,
     free_ram: f64,
 }
+
+/// Profil pertama Chromium. Keadaan sinkronisasinya langsung di folder sinkronisasi.
+pub const FIRST_PROFILE: &str = "Default";
 
 const PREF: &str = "pref:";
 
@@ -64,10 +68,10 @@ pub const SHARED_PREFS: [&str; 16] = [
     "webkit.webprefs.minimum_font_size",
 ];
 
-/// Preferensi Chromium, sebagai JSON.
+/// Preferensi Chromium milik satu profil, sebagai JSON.
 pub trait Preferences: Send + std::marker::Sync {
-    fn read(&self, names: &[&str]) -> Result<Vec<(String, Value)>, String>;
-    fn write(&self, name: &str, value: &Value) -> Result<(), String>;
+    fn read(&self, profile: &str, names: &[&str]) -> Result<Vec<(String, Value)>, String>;
+    fn write(&self, profile: &str, name: &str, value: &Value) -> Result<(), String>;
 }
 
 pub fn handler(
@@ -76,15 +80,38 @@ pub fn handler(
     policy: Option<Policy>,
     prefs: Box<dyn Preferences>,
 ) -> Handler {
-    let sync = Mutex::new(Sync::open(sync_dir, Box::new(SystemVault)));
+    // Tiap profil punya bookmark sendiri, jadi keadaan sinkronisasinya juga
+    // terpisah. Kalau dicampur, bookmark profil lain terbaca sebagai terhapus.
+    let profiles = Mutex::new(HashMap::<String, Arc<SyncState>>::new());
+    let sync_of = move |profile: &str| {
+        let mut open = profiles.lock().map_err(|_| BROKEN)?;
+        let state = open.entry(profile.into()).or_insert_with(|| {
+            let dir = if profile == FIRST_PROFILE { sync_dir.clone() } else { sync_dir.join(profile) };
+            Arc::new(Mutex::new(Sync::open(dir, Box::new(SystemVault))))
+        });
+        Ok::<_, String>(state.clone())
+    };
     let settings = Mutex::new(settings);
-    Arc::new(move |path, body| write(answer(path, body, &sync, &settings, &policy, &*prefs)?))
+    Arc::new(move |profile, path, body| {
+        let sync = sync_of(profile)?;
+        write(answer(path, body, &sync, &settings, &policy, &Prefs { profile, all: &*prefs })?)
+    })
+}
+
+const BROKEN: &str = "layanan berhenti karena galat internal";
+
+type SyncState = Mutex<Result<Sync, String>>;
+
+/// Preferensi profil yang sedang dilayani.
+struct Prefs<'a> {
+    profile: &'a str,
+    all: &'a dyn Preferences,
 }
 
 /// Satu putaran. Preferensi diurus di sini, sisanya oleh ekstensi pendamping.
-fn round(sync: &mut Sync, mut snapshot: Snapshot, prefs: &dyn Preferences) -> Result<Value, String> {
+fn round(sync: &mut Sync, mut snapshot: Snapshot, prefs: &Prefs) -> Result<Value, String> {
     snapshot.values.retain(|key, _| !key.starts_with(PREF));
-    for (name, value) in prefs.read(&SHARED_PREFS)? {
+    for (name, value) in prefs.all.read(prefs.profile, &SHARED_PREFS)? {
         snapshot.values.insert(format!("{PREF}{name}"), value);
     }
     let mut changes = sync.round(now(), snapshot)?;
@@ -93,7 +120,7 @@ fn round(sync: &mut Sync, mut snapshot: Snapshot, prefs: &dyn Preferences) -> Re
         let Some(name) = change.key.strip_prefix(PREF) else { return true };
         // Nama dan nilai dari perangkat lain tidak dipercaya begitu saja.
         if let Some(value) = change.value.as_ref().filter(|v| allowed(name, v)) {
-            problems.extend(prefs.write(name, value).err());
+            problems.extend(prefs.all.write(prefs.profile, name, value).err());
         }
         false
     });
@@ -109,12 +136,11 @@ fn allowed(name: &str, value: &Value) -> bool {
 fn answer(
     path: &str,
     body: &[u8],
-    sync: &Mutex<Result<Sync, String>>,
+    sync: &SyncState,
     settings: &Mutex<Settings>,
     policy: &Option<Policy>,
-    prefs: &dyn Preferences,
+    prefs: &Prefs,
 ) -> Result<Value, String> {
-    const BROKEN: &str = "layanan berhenti karena galat internal";
     let mut settings = settings.lock().map_err(|_| BROKEN)?;
     match path {
         "memory/decide" => {
@@ -202,10 +228,10 @@ mod tests {
     struct Fake(Arc<Mutex<std::collections::BTreeMap<String, Value>>>);
 
     impl Preferences for Fake {
-        fn read(&self, _: &[&str]) -> Result<Vec<(String, Value)>, String> {
+        fn read(&self, _: &str, _: &[&str]) -> Result<Vec<(String, Value)>, String> {
             Ok(self.0.lock().unwrap().clone().into_iter().collect())
         }
-        fn write(&self, name: &str, value: &Value) -> Result<(), String> {
+        fn write(&self, _: &str, name: &str, value: &Value) -> Result<(), String> {
             self.0.lock().unwrap().insert(name.into(), value.clone());
             Ok(())
         }
@@ -216,7 +242,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("broswer-layanan-{}", std::process::id()));
         let (settings, _) = Settings::open(dir.join("settings.json"));
         let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()));
-        let call = |path: &str, body: &str| handler(path, body.as_bytes());
+        let call = |path: &str, body: &str| handler(FIRST_PROFILE, path, body.as_bytes());
         let tabs = r#"{"free_ram":0.5,"tabs":[{"id":7,"active":false,"pinned":false,"audible":false,
             "discarded":false,"dirty":false,"web":true,"host":"a.test","idleMs":600000}]}"#;
         assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[],"next_minutes":5}"#);
@@ -226,6 +252,24 @@ mod tests {
         assert!(call("memory/decide", tabs).is_err());
         assert!(call("lain", "{}").is_err());
         assert!(!Settings::open(dir.join("settings.json")).0.values.memory);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_profile_has_its_own_sync() {
+        let dir = std::env::temp_dir().join(format!("broswer-profil-{}", std::process::id()));
+        let cloud = dir.join("cloud");
+        std::fs::create_dir_all(&cloud).unwrap();
+        let (settings, _) = Settings::open(dir.join("settings.json"));
+        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()));
+        let enable = json!({ "folder": cloud, "passphrase": "kata sandi untuk uji", "name": "A" }).to_string();
+        handler("Profile 3", "sync/enable", enable.as_bytes()).unwrap();
+        let enabled = |profile: &str| {
+            let config: Value = serde_json::from_slice(&handler(profile, "config", b"{}").unwrap()).unwrap();
+            config["sync"].as_bool().unwrap()
+        };
+        assert!(enabled("Profile 3") && !enabled(FIRST_PROFILE) && !enabled("Profile 4"));
+        assert!(dir.join("sync").join("Profile 3").join("state.json").is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

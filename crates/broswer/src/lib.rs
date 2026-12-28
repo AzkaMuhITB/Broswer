@@ -8,7 +8,7 @@ mod vault;
 use std::path::{Path, PathBuf};
 
 use chromium_integration::{Config, Savers};
-use services::Preferences;
+use services::{FIRST_PROFILE, Preferences};
 use settings::Settings;
 
 const PRODUCT_DIR: &str = "Broswer";
@@ -17,12 +17,12 @@ const START_URL: &str = "chrome://newtab/";
 struct ChromiumPrefs;
 
 impl Preferences for ChromiumPrefs {
-    fn read(&self, names: &[&str]) -> Result<Vec<(String, serde_json::Value)>, String> {
-        let raw = chromium_integration::read_profile_prefs(names)?;
+    fn read(&self, profile: &str, names: &[&str]) -> Result<Vec<(String, serde_json::Value)>, String> {
+        let raw = chromium_integration::read_profile_prefs(profile, names)?;
         Ok(raw.into_iter().filter_map(|(k, v)| Some((k, serde_json::from_str(&v).ok()?))).collect())
     }
-    fn write(&self, name: &str, value: &serde_json::Value) -> Result<(), String> {
-        chromium_integration::write_profile_pref(name, &value.to_string())
+    fn write(&self, profile: &str, name: &str, value: &serde_json::Value) -> Result<(), String> {
+        chromium_integration::write_profile_pref(profile, name, &value.to_string())
     }
 }
 
@@ -42,6 +42,21 @@ fn adopt_old_profile(base: &Path) -> Result<(), String> {
         }
     }
     rename(&old, &new)
+}
+
+/// Folder profil yang terakhir dipakai, seperti Chrome. Tanpa ini profil
+/// "Default" selalu ikut dimuat walau pengguna memakai profil lain.
+fn last_profile(user_data_dir: &Path) -> String {
+    let last = || {
+        let state = std::fs::read(user_data_dir.join("Local State")).ok()?;
+        let state: serde_json::Value = serde_json::from_slice(&state).ok()?;
+        let name = state["profile"]["last_used"].as_str()?;
+        let number = name.strip_prefix("Profile ")?;
+        let known = state["profile"]["info_cache"].get(name).is_some();
+        let valid = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+        (known && valid && user_data_dir.join(name).is_dir()).then(|| name.to_string())
+    };
+    last().unwrap_or_else(|| FIRST_PROFILE.into())
 }
 
 /// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`,
@@ -78,6 +93,7 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
         .filter(|dir| dir.join("manifest.json").is_file());
     let handler = services::handler(user_data_dir.join("Broswer Sync"), settings, policy, Box::new(ChromiumPrefs));
     let config = Config {
+        profile: last_profile(&user_data_dir),
         companion: companion.map(|dir| (dir, handler)),
         user_data_dir,
         start_url: START_URL.into(),
@@ -130,6 +146,19 @@ mod tests {
         })
         .unwrap();
         assert_eq!(off.savers, Some(Savers { memory: false, on_battery: false }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn starts_in_the_last_used_profile() {
+        let dir = std::env::temp_dir().join(format!("broswer-terakhir-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Profile 3")).unwrap();
+        assert_eq!(last_profile(&dir), "Default");
+        for (used, expected) in [("Profile 3", "Profile 3"), ("Profile 4", "Default"), ("Guest Profile", "Default"), ("..", "Default")] {
+            let state = format!(r#"{{"profile":{{"last_used":"{used}","info_cache":{{"Profile 3":{{}},"Profile 4":{{}}}}}}}}"#);
+            std::fs::write(dir.join("Local State"), state).unwrap();
+            assert_eq!(last_profile(&dir), expected);
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -210,4 +210,17 @@ async function start() {
   const { config } = await chrome.storage.session.get("config");
   if (!config && (await configure()).sync) await sync();
 }
-start().catch((e) => console.error("jembatan Broswer:", e.message));
+
+/** Di profil tambahan, service worker bisa bangun sebelum jembatannya tersambung. */
+async function startWithRetry() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await start();
+    } catch (e) {
+      console.warn("jembatan Broswer:", e.message);
+      if (attempt === 10) return;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+}
+startWithRetry();
