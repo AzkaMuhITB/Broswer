@@ -1,4 +1,4 @@
-# Sementara: menampilkan kunci publik dari secret, untuk dipasang di kode.
+# Menampilkan kunci publik dari secret PEMBARUAN_KUNCI, untuk dipasang di kode.
 name: Uji buka
 on:
   push:
