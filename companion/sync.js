@@ -33,6 +33,8 @@ function limits() {
 
 async function show() {
   const settings = await call("settings/get");
+  $("lite").checked = settings.lite;
+  $("liteOff").value = settings.lite_off_sites.join("\n");
   $("on").checked = settings.memory;
   $("max").checked = settings.max_saving;
   limits();
@@ -124,9 +126,15 @@ $("importNow").addEventListener("click", () => run(async () => {
   await showMissing($("importExtensions"), extensions, "Ekstensi Chrome yang belum ada di sini");
 }));
 
+const saveSettings = async (change) => call("settings/set", { ...(await call("settings/get")), ...change });
+
+$("liteForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(() => saveSettings({ lite: $("lite").checked, lite_off_sites: $("liteOff").value.split("\n") }));
+});
 $("memory").addEventListener("submit", (event) => {
   event.preventDefault();
-  run(() => call("settings/set", {
+  run(() => saveSettings({
     memory: $("on").checked,
     max_saving: $("max").checked,
     keep_tabs: Number($("keep").value),

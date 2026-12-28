@@ -268,6 +268,35 @@ def check_import(ev, app, chrome):
         close(b, profile, "impor")
 
 
+@gate("mode_lite")
+def check_lite(ev, app):
+    """Iklan diblokir dan animasi berhenti, kecuali di situs yang dikecualikan."""
+    look = """(async () => { document.body.animate([{opacity: 1}, {opacity: .5}], 9000);
+        const s = document.head.appendChild(document.createElement('style'));
+        s.textContent = '@keyframes k{to{opacity:.5}} h1{animation:k 9s infinite}';
+        document.body.appendChild(document.createElement('h1')).textContent = 'uji';
+        await new Promise(r => setTimeout(r, 300));
+        const load = (u) => fetch(u, {mode: 'no-cors'}).then(() => true, () => false);
+        return {animasi: document.getAnimations().filter(a => a.animationName === 'k').length,
+          iklan: await load('https://securepubads.g.doubleclick.net/tag/js/gpt.js'),
+          biasa: await load('https://www.gstatic.com/generate_204')}; })()"""
+    profile = new_profile()
+    b = Browser(app, profile)
+    try:
+        t = companion(b)
+        for name, on, off in (("mati", False, ""), ("nyala", True, ""), ("dikecualikan", True, "s1.localhost")):
+            b.js(t, f"""document.getElementById('lite').checked = {json.dumps(on)};
+                document.getElementById('liteOff').value = {json.dumps(off)}; document.querySelector('#liteForm button').click()""")
+            time.sleep(3)
+            page = b.new_tab(f"http://s1.localhost:{WEB}/p.html?1")
+            time.sleep(2)
+            ev[name] = b.js(page, look)
+        full, lite = ({"animasi": 1, "iklan": True, "biasa": True}, {"animasi": 0, "iklan": False, "biasa": True})
+        return ev["mati"] == full and ev["nyala"] == lite and ev["dikecualikan"] == full
+    finally:
+        close(b, profile, "lite")
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -320,6 +349,7 @@ def main():
     check_sync(app)
     chrome = a.chrome if a.chrome and a.chrome.exists() else None
     check_import(app, chrome)
+    check_lite(app)
     check_discard(app, chrome)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():

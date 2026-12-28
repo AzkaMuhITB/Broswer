@@ -1,4 +1,5 @@
 import { call } from "./bridge.js";
+import { applyLite, liteScripts } from "./lite.js";
 
 const ROOTS = { "bookmarks-bar": "bar", other: "other", mobile: "mobile" };
 const ROOT_IDS = { 1: "bar", 2: "other", 3: "mobile" }; // Chromium tanpa `folderType`
@@ -165,22 +166,44 @@ chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(dirtyKey
 
 async function configure() {
   const config = await call("config");
+  const settings = await call("settings/get");
   await chrome.storage.session.set({ config });
   const schedule = (name, on, periodInMinutes) =>
     on ? chrome.alarms.create(name, { periodInMinutes }) : chrome.alarms.clear(name);
   await schedule("sync", config.sync, 5);
   await schedule("memory", config.memory, 1);
+  await applyLite(settings);
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({ id: "lite", title: "Mode Lite di situs ini: nyalakan/matikan", contexts: ["action", "page"] });
   await chrome.scripting.unregisterContentScripts();
+  const scripts = liteScripts(settings);
   if (config.memory) {
-    await chrome.scripting.registerContentScripts([
+    scripts.push(
       { id: "dirty", js: ["dirty.js"], matches: ["<all_urls>"], allFrames: true, runAt: "document_start", persistAcrossSessions: false },
-    ]);
+    );
   }
+  if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
   return config;
 }
 
 chrome.alarms.onAlarm.addListener(({ name }) => (name === "sync" ? sync() : trimMemory().catch((e) => console.error("memori:", e.message))));
 chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+
+chrome.contextMenus.onClicked.addListener(async (_, tab) => {
+  if (!isWeb(tab?.url)) return;
+  try {
+    const settings = await call("settings/get");
+    const site = new URL(tab.url).hostname.replace(/^www\./, "");
+    const off = settings.lite_off_sites.filter((s) => s !== site && !site.endsWith(`.${s}`));
+    // Menyala di semua situs kecuali yang dikecualikan; bila belum menyala, nyalakan.
+    if (settings.lite && off.length === settings.lite_off_sites.length) off.push(site);
+    await call("settings/set", { ...settings, lite: true, lite_off_sites: off });
+    await configure();
+    await chrome.tabs.reload(tab.id);
+  } catch (e) {
+    console.error("mode Lite:", e.message);
+  }
+});
 
 async function start() {
   // `session` kosong berarti browser baru dibuka, bukan service worker yang bangun lagi.

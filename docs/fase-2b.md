@@ -62,6 +62,10 @@ Batasan: jam perangkat yang meleset jauh bisa membuat perubahan yang salah menan
 
 Perangkat yang baru bergabung mengikuti pengaturan yang sudah ada, bukan menimpanya dengan nilai bawaan. Pengaturan dibaca dan ditulis lewat API preferensi CEF.
 
+## Mode Lite
+
+Mati secara bawaan. Situs tetap dimuat langsung dari server aslinya; tidak ada server perantara, karena perantara bisa membaca halaman dan login pengguna. Di browser, `companion/lite.js` memblokir domain iklan dan pelacak dari daftar pendek yang ditulis sendiri, dan mengirim `Save-Data: on` supaya situs yang mendukung mengirim gambar lebih kecil. `lite-page.js` dan `lite-page.css` menahan video otomatis dan animasi. Situs yang rusak bisa dikecualikan lewat klik kanan. Daftarnya jauh lebih pendek daripada daftar uBlock Origin.
+
 ## Impor dari Chrome
 
 Tombol di halaman pengaturan menyalin bookmark dari profil Chrome di komputer yang sama (`Bookmarks` dan `AccountBookmarks`) dan menampilkan ekstensi Web Store yang belum terpasang. Sekali jalan, bukan sinkronisasi. Bookmark dengan judul dan alamat sama di folder yang sama dilewati, jadi impor bisa diulang. Kata sandi dan riwayat tidak dibaca. Kodenya di `crates/broswer/src/import.rs`.

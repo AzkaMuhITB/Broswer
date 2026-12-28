@@ -15,13 +15,17 @@ pub struct Values {
     pub keep_tabs: usize,
     pub idle_minutes: u32,
     pub keep_sites: Vec<String>,
+    /// Mode Lite: tanpa iklan, pelacak, video otomatis, dan animasi.
+    pub lite: bool,
+    /// Situs yang tampil penuh walau mode Lite menyala.
+    pub lite_off_sites: Vec<String>,
 }
 
 impl Default for Values {
     fn default() -> Self {
         // Rapat daring tidak selalu bersuara, dan melepasnya memutus panggilan.
         let calls = ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "discord.com", "web.whatsapp.com"];
-        Self { memory: true, max_saving: false, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into() }
+        Self { memory: true, max_saving: false, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into(), lite: false, lite_off_sites: Vec::new() }
     }
 }
 
@@ -35,17 +39,24 @@ impl Values {
     fn clean(mut self) -> Self {
         self.idle_minutes = self.idle_minutes.clamp(1, 24 * 60);
         self.keep_tabs = self.keep_tabs.min(100);
-        for site in &mut self.keep_sites {
-            let host = site.trim().to_lowercase();
-            let host = host.split_once("://").map_or(host.as_str(), |(_, rest)| rest);
-            let host = host.split(['/', ':', '?', '#']).next().unwrap_or_default();
-            *site = host.trim_start_matches("www.").into();
-        }
-        self.keep_sites.retain(|s| !s.is_empty());
-        self.keep_sites.sort();
-        self.keep_sites.dedup();
+        clean_sites(&mut self.keep_sites);
+        clean_sites(&mut self.lite_off_sites);
         self
     }
+}
+
+fn clean_sites(sites: &mut Vec<String>) {
+    for site in &mut *sites {
+        let host = site.trim().to_lowercase();
+        let host = host.split_once("://").map_or(host.as_str(), |(_, rest)| rest);
+        let host = host.split(['/', ':', '?', '#']).next().unwrap_or_default();
+        *site = host.trim_start_matches("www.").into();
+    }
+    // Chromium menolak semua aturan bila satu nama tidak sah.
+    let valid = |s: &String| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b));
+    sites.retain(valid);
+    sites.sort();
+    sites.dedup();
 }
 
 pub struct Settings {
@@ -84,7 +95,7 @@ mod tests {
 
     #[test]
     fn user_input_becomes_plain_hosts() {
-        let sites = ["https://www.Contoh.com/a?b", " contoh.com ", "", "mail.test:8080"].map(Into::into).into();
+        let sites = ["https://www.Contoh.com/a?b", " contoh.com ", "", "mail.test:8080", "ada spasi.test", "*"].map(Into::into).into();
         let v = Values { keep_sites: sites, idle_minutes: 0, ..Values::default() }.clean();
         assert_eq!(v.keep_sites, ["contoh.com", "mail.test"]);
         assert_eq!(v.idle_minutes, 1);
