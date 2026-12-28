@@ -1,18 +1,22 @@
-# Menampilkan kunci publik dari secret PEMBARUAN_KUNCI, untuk dipasang di kode.
-name: Uji buka
+# Menjalankan satu gate dengan paket yang sudah jadi, tanpa build, saat mendiagnosis.
+name: Satu gate
 on:
   push:
     branches: [claude/beautiful-hypatia-iftw26]
     paths: [".github/workflows/buka.yml"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  kunci:
+  gate:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Broswer-windows-x64, path: dist/Broswer, run-id: "52312993992", github-token: "${{ github.token }}" }
       - shell: pwsh
-        env:
-          PEMBARUAN_KUNCI: ${{ secrets.PEMBARUAN_KUNCI }}
-        run: ./packaging/kunci.ps1
+        env: { PYTHONUTF8: "1", PYTHONIOENCODING: utf-8 }
+        run: |
+          pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
+          python tests/gate2b/gate.py --app dist/Broswer/broswer.exe --only sandi
