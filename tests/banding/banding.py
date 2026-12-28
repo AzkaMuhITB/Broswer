@@ -101,4 +101,5 @@ def main():
     (OUT / f"banding-{a.tabs}-{a.rep}.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
 
 
-main()
+if __name__ == "__main__":
+    main()
