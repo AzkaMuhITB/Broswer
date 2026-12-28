@@ -1,0 +1,9 @@
+[package]
+name = "memory-manager"
+description = "Memutuskan tab mana yang dilepas dari RAM"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true

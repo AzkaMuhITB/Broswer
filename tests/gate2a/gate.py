@@ -360,4 +360,5 @@ def main():
         print(f"{k:16} {v['status']}")
 
 
-main()
+if __name__ == "__main__":
+    main()

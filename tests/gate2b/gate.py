@@ -1,0 +1,195 @@
+"""Gate Fase 2B di Windows: ekstensi pendamping, jembatan Rust, sinkronisasi, dan
+pelepasan tab. Bukti mentah ditulis ke results/gate2b.json.
+"""
+import argparse, functools, json, pathlib, shutil, sys, tempfile, time, traceback
+
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "gate2a"))
+from gate import OUT, WEB, Browser, memory, serve, shot  # noqa: E402
+
+ID = "phkibihidabomfigidpgcijlhnmdeicf"
+PAGE = f"chrome-extension://{ID}/sync.html"
+PASS = "kata sandi untuk uji"
+TREE = """chrome.bookmarks.getTree().then(([t]) => { const out = [];
+  const walk = (n, d) => { out.push([d, n.title, n.url ?? null]); n.children?.forEach(c => walk(c, d + 1)); };
+  t.children.forEach(c => walk(c, 0)); return out; })"""
+report = {}
+
+
+def gate(name):
+    def deco(fn):
+        @functools.wraps(fn)
+        def run(*a):
+            print(f"== {name}", flush=True)
+            evidence = {}
+            try:
+                status = "lulus" if fn(evidence, *a) else "gagal"
+            except Exception:
+                status = "gagal"
+                evidence["galat"] = traceback.format_exc()[-1500:]
+            report[name] = {"status": status, "bukti": evidence}
+            print(json.dumps(report[name], ensure_ascii=False)[:5000], flush=True)
+            shot(f"2b_{name}")
+        return run
+    return deco
+
+
+def new_profile():
+    return pathlib.Path(tempfile.mkdtemp(prefix="gate2b-"))
+
+
+def companion(b):
+    t = b.new_tab(PAGE)
+    time.sleep(2)
+    return t
+
+
+def close(b, profile, name):
+    b.close()
+    for log in (profile / "app.log", profile / "lincah.log"):
+        if log.exists():
+            print(f"-- {name} {log.name}\n" + log.read_text(encoding="utf-8", errors="replace")[-1500:], flush=True)
+
+
+@gate("jembatan")
+def check_bridge(ev, app):
+    profile = new_profile()
+    b = Browser(app, profile)
+    try:
+        t = companion(b)
+        ev["dari_ekstensi"] = b.js(t, """fetch("https://lincah.internal/config", {method: "POST", body: "{}"})
+            .then(async r => [r.status, await r.json()])""")
+        ev["ekstensi"] = b.js(t, "chrome.management ? null : [chrome.runtime.id, chrome.runtime.getManifest().version]")
+        # Halaman web: kirim diam-diam, baca, dan sebagai navigasi.
+        web = b.goto(f"http://localhost:{WEB}/p.html")
+        ev["dari_web"] = b.js(web, """Promise.all([{}, {method: "POST", body: "{}"}].map(o =>
+            fetch("https://lincah.internal/config", o).then(r => r.text(), e => String(e))))""")
+        nav = b.goto("https://lincah.internal/config", 3)
+        ev["navigasi"] = b.js(nav, "document.documentElement.innerText.slice(0, 200)")
+        web_blocked = all("sync" not in x for x in [*ev["dari_web"], ev["navigasi"]])
+        return ev["dari_ekstensi"] == [200, {"sync": False, "memory": False}] and web_blocked
+    finally:
+        close(b, profile, "jembatan")
+
+
+def enable(b, folder, name, passphrase):
+    t = companion(b)
+    b.js(t, f"""(() => {{ const s = (i, v) => document.getElementById(i).value = v;
+        s("folder", {json.dumps(str(folder))}); s("passphrase", {json.dumps(passphrase)}); s("name", "{name}");
+        document.querySelector("#setup button").click(); }})()""")
+    time.sleep(5)
+    return t
+
+
+@gate("sinkronisasi")
+def check_sync(ev, app):
+    pa, pb, cloud = new_profile(), new_profile(), new_profile()
+    b = Browser(app, pa)
+    try:
+        t = companion(b)
+        b.js(t, """(async () => { const c = chrome.bookmarks.create;
+            const f = await c({parentId: "1", title: "Kerja"}); const g = await c({parentId: f.id, title: "Dalam"});
+            await c({parentId: g.id, title: "jauh", url: "https://jauh.test/"});
+            await c({parentId: "1", title: "rahasiaku", url: "https://rahasiaku.test/"}); })()""")
+        t = enable(b, cloud, "A", PASS)
+        ev["ringkasan_a"] = b.js(t, "document.body.innerText")
+        shot("2b_halaman_sinkronisasi")
+        first = b.js(t, TREE)
+    finally:
+        close(b, pa, "A")
+    files = list(cloud.iterdir())
+    ev["berkas"] = [(f.name, f.stat().st_size) for f in files]
+    ev["bocor_di_folder"] = any(b"rahasiaku" in f.read_bytes() for f in files)
+    ev["sandi_bocor_di_profil"] = PASS.encode() in (pa / "Lincah Sync" / "state.json").read_bytes()
+
+    b = Browser(app, pb)
+    try:
+        t = enable(b, cloud, "B", "kata sandi yang keliru")
+        ev["sandi_salah"] = b.js(t, "document.getElementById('error').textContent")
+        t = enable(b, cloud, "B", PASS)
+        ev["galat_b"] = b.js(t, "document.getElementById('error').textContent")
+        ev["sampai_di_b"] = b.js(t, TREE) == first
+        # Tanpa menekan tombol: perubahan harus terkirim sendiri.
+        b.js(t, """(async () => { const [r] = await chrome.bookmarks.search({title: "rahasiaku"});
+            await chrome.bookmarks.update(r.id, {title: "diubah B"}); await chrome.bookmarks.move(r.id, {parentId: "1", index: 0});
+            const [j] = await chrome.bookmarks.search({title: "jauh"}); await chrome.bookmarks.remove(j.id); })()""")
+        time.sleep(7)
+        second = b.js(t, TREE)
+    finally:
+        close(b, pb, "B")
+
+    # Buka ulang A: kata sandi dibaca dari DPAPI dan sinkron berjalan saat startup.
+    b = Browser(app, pa)
+    try:
+        time.sleep(5)
+        t = companion(b)
+        ev["pohon_a"], ev["pohon_b"] = b.js(t, TREE), second
+        ev["galat_a"] = b.js(t, "document.getElementById('error').textContent")
+    finally:
+        close(b, pa, "A2")
+    return (ev["sampai_di_b"] and "kata sandi salah" in ev["sandi_salah"] and ev["pohon_a"] == second and second != first
+            and not (ev["bocor_di_folder"] or ev["sandi_bocor_di_profil"] or ev["galat_a"] or ev["galat_b"]))
+
+
+def open_tabs(b, n):
+    for i in range(1, n + 1):
+        b.new_tab(f"http://s{i}.localhost:{WEB}/p.html?{i}")
+        time.sleep(0.4)
+    time.sleep(12)
+
+
+@gate("lepas_tab")
+def check_discard(ev, app, chrome):
+    first = ["--no-first-run", "--no-default-browser-check"]
+    if chrome:
+        profile = new_profile()
+        b = Browser(chrome, profile, first, "--user-data-dir")
+        try:
+            open_tabs(b, 20)
+            ev["chrome_20_tab_hidup"] = {**memory(b), "versi": b.version["Browser"]}
+        finally:
+            b.close()
+    profile = new_profile()
+    # Batas dipendekkan supaya bisa diuji: 4 tab latar hidup, menganggur 20 detik.
+    b = Browser(app, profile, [*first, "--memory-manager=4,20"])
+    try:
+        time.sleep(3)
+        open_tabs(b, 20)
+        form = next(t for t in b.pages() if "//s1." in t["url"])
+        b.js(form, "(() => { const i = document.body.appendChild(document.createElement('input')); i.id = 'isi'; i.focus(); })()")
+        b.cdp(form, ("Input.insertText", {"text": "penting"}))
+        ev["lincah_sebelum"] = memory(b)
+        t = companion(b)
+        time.sleep(100)  # alarm berjalan tiap menit
+        ev["tab"] = b.js(t, "chrome.tabs.query({}).then(l => l.map(t => [t.url, t.discarded, t.active]))")
+        ev["lincah_sesudah"] = memory(b)
+        web = [x for x in ev["tab"] if ".localhost" in x[0]]
+        ev["dilepas"] = sum(x[1] for x in web)
+        ev["formulir_aman"] = not next(x for x in web if "//s1." in x[0])[1]
+        # Tab yang dilepas harus termuat lagi saat dibuka.
+        ev["dibuka_lagi"] = b.js(t, """(async () => { const [d] = (await chrome.tabs.query({discarded: true}));
+            await chrome.tabs.update(d.id, {active: true}); await new Promise(r => setTimeout(r, 4000));
+            const n = (await chrome.tabs.query({url: d.url}))[0]; return [n.discarded, n.status, n.title]; })()""")
+        return (ev["dilepas"] == 15 and ev["formulir_aman"] and ev["dibuka_lagi"][:2] == [False, "complete"]
+                and ev["lincah_sesudah"]["uss_mb"] < ev["lincah_sebelum"]["uss_mb"])
+    finally:
+        close(b, profile, "lepas_tab")
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--app", required=True, type=pathlib.Path)
+    p.add_argument("--chrome", type=pathlib.Path)
+    a = p.parse_args()
+    OUT.mkdir(exist_ok=True)
+    serve()
+    app = a.app.resolve()
+    check_bridge(app)
+    check_sync(app)
+    check_discard(app, a.chrome if a.chrome and a.chrome.exists() else None)
+    (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
+    for k, v in report.items():
+        print(f"{k:16} {v['status']}")
+    sys.exit(any(v["status"] != "lulus" for v in report.values()))
+
+
+main()

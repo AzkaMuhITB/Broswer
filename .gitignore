@@ -2,3 +2,4 @@
 /dist
 /results
 /.cef
+__pycache__

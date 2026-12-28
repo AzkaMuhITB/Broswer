@@ -1,7 +1,7 @@
-name: Gate 2A
+name: Gate Windows
 on:
   push:
-    branches: [fase-2a]
+    branches: [fase-2a, claude/beautiful-hypatia-iftw26]
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,6 +58,13 @@ jobs:
           pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
           # "[tanpa-ram]" di pesan commit melewati benchmark saat mendiagnosis.
           python tests/gate2a/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --reps ${{ contains(github.event.head_commit.message, '[tanpa-ram]') && 0 || 3 }}
+      - name: Gate 2B
+        if: success() || failure()
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: python tests/gate2b/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

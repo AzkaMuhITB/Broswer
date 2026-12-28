@@ -1,0 +1,358 @@
+//! Sinkronisasi bookmark dan daftar tab antar perangkat, tanpa server Lincah.
+//!
+//! Pengguna memilih folder yang sudah disinkronkan layanan lain (Google Drive,
+//! OneDrive, Syncthing). Tiap perangkat hanya menulis berkasnya sendiri, jadi
+//! tidak ada konflik tulis, dan isinya terenkripsi dengan kata sandi pengguna.
+
+mod crypto;
+mod merge;
+
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+use crypto::{Keys, random};
+use merge::{Records, State};
+pub use merge::{Child, Node, Op};
+use serde::{Deserialize, Serialize};
+
+const EXTENSION: &str = "lincahsync";
+const MAX_FILE: u64 = 64 << 20;
+const MIN_PASSPHRASE: usize = 10;
+/// Penghapusan sebanyak ini dalam satu putaran didahului cadangan.
+const BACKUP_THRESHOLD: usize = 10;
+
+/// Pelindung kata sandi di disk perangkat ini (DPAPI di Windows).
+pub trait Vault: Send {
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
+    fn unprotect(&self, sealed: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Tab {
+    pub title: String,
+    pub url: String,
+}
+
+/// Keadaan browser saat ini.
+#[derive(Deserialize)]
+pub struct Snapshot {
+    pub bookmarks: Vec<Node>,
+    pub tabs: Vec<Tab>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RemoteDevice {
+    pub name: String,
+    pub updated: u64,
+    pub tabs: Vec<Tab>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Status {
+    pub enabled: bool,
+    pub folder: Option<PathBuf>,
+    pub device: Option<String>,
+    pub last_sync: u64,
+    pub devices: Vec<RemoteDevice>,
+    /// Berkas perangkat lain yang tidak dapat dibaca pada putaran terakhir.
+    pub problems: Vec<String>,
+}
+
+/// Isi berkas satu perangkat.
+#[derive(Deserialize, Serialize)]
+struct DeviceFile {
+    device: String,
+    name: String,
+    updated: u64,
+    tabs: Vec<Tab>,
+    records: Records,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Saved {
+    device: String,
+    name: String,
+    folder: PathBuf,
+    salt: [u8; 16],
+    passphrase: Vec<u8>,
+    state: State,
+}
+
+struct Active {
+    saved: Saved,
+    keys: Keys,
+    /// Yang terakhir ditulis, supaya layanan cloud tidak mengunggah tanpa perlu.
+    written: Option<(Vec<Tab>, Records)>,
+    status: Status,
+}
+
+pub struct Sync {
+    dir: PathBuf,
+    vault: Box<dyn Vault>,
+    active: Option<Active>,
+}
+
+impl Sync {
+    /// `dir` adalah folder khusus di dalam profil browser.
+    pub fn open(dir: PathBuf, vault: Box<dyn Vault>) -> Result<Self, String> {
+        let mut sync = Self { dir, vault, active: None };
+        let text = match fs::read(sync.dir.join("state.json")) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(sync),
+            Err(e) => return Err(format!("keadaan sinkronisasi: {e}")),
+        };
+        let saved: Saved =
+            serde_json::from_slice(&text).map_err(|e| format!("keadaan sinkronisasi rusak: {e}"))?;
+        let passphrase = String::from_utf8(sync.vault.unprotect(&saved.passphrase)?)
+            .map_err(|_| "kata sandi tersimpan rusak")?;
+        sync.active = Some(Active::new(saved, passphrase));
+        Ok(sync)
+    }
+
+    /// Menyalakan sinkronisasi. Gagal bila folder sudah berisi data yang tidak
+    /// terbuka dengan kata sandi ini.
+    pub fn enable(&mut self, folder: PathBuf, passphrase: String, name: String) -> Result<(), String> {
+        if self.active.is_some() {
+            return Err("sinkronisasi sudah aktif".into());
+        }
+        if passphrase.chars().count() < MIN_PASSPHRASE {
+            return Err(format!("kata sandi minimal {MIN_PASSPHRASE} karakter"));
+        }
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err(format!("folder tidak ditemukan: {}", folder.display()));
+        }
+        let mut keys = Keys::new(passphrase.clone());
+        for path in sync_files(&folder)? {
+            read_device(&path, &mut keys).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        let saved = Saved {
+            device: random::<16>()?.iter().map(|b| format!("{b:02x}")).collect(),
+            name: if name.trim().is_empty() { "Lincah".into() } else { name.trim().into() },
+            folder,
+            salt: random()?,
+            passphrase: self.vault.protect(passphrase.as_bytes())?,
+            state: State::default(),
+        };
+        let active = Active::new(saved, passphrase);
+        fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+        self.save(&active)?;
+        self.active = Some(active);
+        Ok(())
+    }
+
+    /// Mematikan di perangkat ini dan menghapus berkasnya dari folder. Bookmark
+    /// di browser dan data perangkat lain tidak disentuh.
+    pub fn disable(&mut self) -> Result<(), String> {
+        let Some(active) = &self.active else { return Ok(()) };
+        for path in [active.file(), self.dir.join("state.json")] {
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => {
+                    return Err(format!("{}: {e}", path.display()));
+                }
+                _ => {}
+            }
+        }
+        self.active = None;
+        Ok(())
+    }
+
+    pub fn status(&self) -> &Status {
+        static OFF: Status = Status {
+            enabled: false,
+            folder: None,
+            device: None,
+            last_sync: 0,
+            devices: Vec::new(),
+            problems: Vec::new(),
+        };
+        self.active.as_ref().map_or(&OFF, |a| &a.status)
+    }
+
+    /// Satu putaran. Panggil lagi dengan snapshot baru selama hasilnya tidak kosong.
+    pub fn round(&mut self, now: u64, snapshot: Snapshot) -> Result<Vec<Op>, String> {
+        let Some(mut active) = self.active.take() else { return Ok(Vec::new()) };
+        let result = self.round_active(&mut active, now, snapshot);
+        self.active = Some(active);
+        result
+    }
+
+    fn round_active(&self, a: &mut Active, now: u64, snapshot: Snapshot) -> Result<Vec<Op>, String> {
+        if !snapshot.bookmarks.iter().any(|n| n.root.is_some()) {
+            // Tanpa penjagaan ini, snapshot rusak akan menghapus semuanya.
+            return Err("snapshot bookmark tidak lengkap".into());
+        }
+        if !self.dir.join("backup-awal.json").exists() {
+            self.backup("backup-awal.json", &snapshot.bookmarks)?;
+        }
+        let (mut devices, mut problems) = (Vec::new(), Vec::new());
+        for path in sync_files(&a.saved.folder)? {
+            match read_device(&path, &mut a.keys) {
+                Ok(file) => {
+                    a.saved.state.absorb(file.records);
+                    if file.device != a.saved.device {
+                        devices.push(RemoteDevice { name: file.name, updated: file.updated, tabs: file.tabs });
+                    }
+                }
+                Err(e) => problems.push(format!("{}: {e}", path.display())),
+            }
+        }
+        let ops = a.saved.state.step(&snapshot.bookmarks, &a.saved.device, now);
+        if ops.iter().filter(|op| matches!(op, Op::Remove { .. })).count() >= BACKUP_THRESHOLD {
+            self.backup("backup-sebelum-hapus.json", &snapshot.bookmarks)?;
+        }
+
+        // Keadaan lokal disimpan dulu: bila penulisan ke folder gagal, putaran
+        // berikutnya mengirim ulang.
+        self.save(a)?;
+        let content = (snapshot.tabs, a.saved.state.records.clone());
+        if a.written.as_ref() != Some(&content) || !a.file().exists() {
+            let file = DeviceFile {
+                device: a.saved.device.clone(),
+                name: a.saved.name.clone(),
+                updated: now,
+                tabs: content.0.clone(),
+                records: content.1.clone(),
+            };
+            let plain = serde_json::to_vec(&file).map_err(|e| e.to_string())?;
+            write_atomic(&a.file(), &a.keys.seal(a.saved.salt, &plain)?)?;
+            a.written = Some(content);
+        }
+        a.status.last_sync = now;
+        a.status.devices = devices;
+        a.status.problems = problems;
+        Ok(ops)
+    }
+
+    fn backup(&self, name: &str, bookmarks: &[Node]) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(bookmarks).map_err(|e| e.to_string())?;
+        write_atomic(&self.dir.join(name), &json)
+    }
+
+    fn save(&self, active: &Active) -> Result<(), String> {
+        let json = serde_json::to_vec(&active.saved).map_err(|e| e.to_string())?;
+        write_atomic(&self.dir.join("state.json"), &json)
+    }
+}
+
+impl Active {
+    fn new(saved: Saved, passphrase: String) -> Self {
+        let status = Status {
+            enabled: true,
+            folder: Some(saved.folder.clone()),
+            device: Some(saved.name.clone()),
+            ..Status::default()
+        };
+        Self { saved, keys: Keys::new(passphrase), written: None, status }
+    }
+
+    fn file(&self) -> PathBuf {
+        self.saved.folder.join(format!("{}.{EXTENSION}", self.saved.device))
+    }
+}
+
+fn sync_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == EXTENSION) && p.is_file())
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+fn read_device(path: &Path, keys: &mut Keys) -> Result<DeviceFile, String> {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > MAX_FILE {
+        return Err("berkas terlalu besar".into());
+    }
+    let plain = keys.open(&fs::read(path).map_err(|e| e.to_string())?)?;
+    serde_json::from_slice(&plain).map_err(|e| format!("isi tidak dikenal: {e}"))
+}
+
+/// Tulis ke berkas sementara lalu ganti nama, supaya tidak ada berkas setengah jadi.
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    let temp = path.with_extension("tmp");
+    let write = || {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)
+    };
+    write().map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Plain;
+    impl Vault for Plain {
+        fn protect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(p.into())
+        }
+        fn unprotect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(p.into())
+        }
+    }
+
+    fn snapshot(titles: &[&str]) -> Snapshot {
+        let mut bookmarks = vec![Node {
+            id: "1".into(),
+            parent: Some("0".into()),
+            title: "Bar".into(),
+            url: None,
+            root: Some("bar".into()),
+        }];
+        bookmarks.extend(titles.iter().enumerate().map(|(i, t)| Node {
+            id: (i + 10).to_string(),
+            parent: Some("1".into()),
+            title: (*t).into(),
+            url: Some(format!("https://{t}/")),
+            root: None,
+        }));
+        Snapshot { bookmarks, tabs: vec![Tab { title: "tab".into(), url: "https://tab/".into() }] }
+    }
+
+    #[test]
+    fn two_profiles_share_a_folder_and_survive_restart() {
+        let base = std::env::temp_dir().join(format!("lincah-sync-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let cloud = base.join("cloud");
+        fs::create_dir_all(&cloud).unwrap();
+        let open = |n: &str| Sync::open(base.join(n), Box::new(Plain)).unwrap();
+
+        let mut a = open("a");
+        assert!(a.enable(cloud.clone(), "pendek".into(), "A".into()).is_err());
+        a.enable(cloud.clone(), "kata sandi panjang".into(), "A".into()).unwrap();
+        assert!(a.round(1, snapshot(&["satu"])).unwrap().is_empty());
+        for file in fs::read_dir(&cloud).unwrap() {
+            let raw = fs::read(file.unwrap().path()).unwrap();
+            assert!(!raw.windows(4).any(|w| w == b"satu"), "bookmark bocor");
+        }
+
+        let mut b = open("b");
+        let wrong = b.enable(cloud.clone(), "kata sandi keliru".into(), "B".into());
+        assert!(wrong.unwrap_err().contains("kata sandi salah") && !b.status().enabled);
+        b.enable(cloud.clone(), "kata sandi panjang".into(), "B".into()).unwrap();
+        let ops = b.round(2, snapshot(&[])).unwrap();
+        assert!(matches!(&ops[..], [Op::Arrange { children, .. }] if children.len() == 1));
+        assert_eq!(b.status().devices[0].tabs[0].url, "https://tab/");
+
+        // Snapshot kosong tanpa folder bawaan tidak boleh dianggap penghapusan.
+        let mut a = open("a");
+        assert!(a.status().enabled);
+        assert!(a.round(3, Snapshot { bookmarks: vec![], tabs: vec![] }).is_err());
+        assert!(a.round(4, snapshot(&["satu"])).unwrap().is_empty());
+
+        // Berkas asing yang rusak dilaporkan, tidak menghentikan sinkronisasi.
+        fs::write(cloud.join("x.lincahsync"), b"rusak").unwrap();
+        a.round(5, snapshot(&["satu"])).unwrap();
+        assert_eq!(a.status().problems.len(), 1);
+        a.disable().unwrap();
+        assert!(!open("a").status().enabled);
+        fs::remove_dir_all(base).unwrap();
+    }
+}

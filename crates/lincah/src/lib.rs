@@ -1,5 +1,8 @@
 //! Titik masuk Lincah.
 
+pub mod services;
+mod vault;
+
 use std::path::PathBuf;
 
 use chromium_integration::Config;
@@ -7,7 +10,8 @@ use chromium_integration::Config;
 const PRODUCT_DIR: &str = "Lincah";
 const START_URL: &str = "chrome://newtab/";
 
-/// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`.
+/// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`, dan
+/// `--memory-manager[=<tab hidup>,<detik menganggur>]` (masih percobaan).
 pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String> {
     let user_data_dir = match switch("profile-dir") {
         Some(dir) if !dir.is_empty() => {
@@ -22,7 +26,14 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
     };
     std::fs::create_dir_all(&user_data_dir)
         .map_err(|e| format!("{}: {e}", user_data_dir.display()))?;
+    let policy = switch("memory-manager").map(|v| services::parse_policy(&v)).transpose()?;
+    let companion = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("companion")))
+        .filter(|dir| dir.join("manifest.json").is_file())
+        .map(|dir| (dir, services::handler(user_data_dir.join("Lincah Sync"), policy)));
     Ok(Config {
+        companion,
         user_data_dir,
         start_url: START_URL.into(),
         memory_saver: switch("no-memory-saver").is_none(),

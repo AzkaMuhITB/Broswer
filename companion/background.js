@@ -1,0 +1,156 @@
+import { call } from "./bridge.js";
+
+const ROOTS = { "bookmarks-bar": "bar", other: "other", mobile: "mobile" };
+const ROOT_IDS = { 1: "bar", 2: "other", 3: "mobile" }; // Chromium tanpa `folderType`
+const isWeb = (url) => /^https?:/.test(url ?? "");
+
+// --- Sinkronisasi ---
+
+async function snapshot() {
+  const bookmarks = [];
+  const walk = (node, top) => {
+    if (node.unmodifiable) return; // folder terkelola
+    const root = top ? (ROOTS[node.folderType] ?? ROOT_IDS[node.id] ?? null) : null;
+    if (top && !root) return;
+    bookmarks.push({ id: node.id, parent: node.parentId ?? null, title: node.title, url: node.url ?? null, root });
+    node.children?.forEach((child) => walk(child, false));
+  };
+  const [tree] = await chrome.bookmarks.getTree();
+  tree.children.forEach((child) => walk(child, true));
+  const tabs = (await chrome.tabs.query({}))
+    .filter((t) => !t.incognito && isWeb(t.url))
+    .map((t) => ({ title: t.title ?? "", url: t.url }));
+  return { bookmarks, tabs };
+}
+
+async function apply(op) {
+  if (op.op === "remove") return chrome.bookmarks.remove(op.id);
+  if (op.op === "update") {
+    return chrome.bookmarks.update(op.id, op.url === null ? { title: op.title } : { title: op.title, url: op.url });
+  }
+  for (const [index, child] of op.children.entries()) {
+    if (!child.id) {
+      await chrome.bookmarks.create({ parentId: op.parent, index, title: child.title, url: child.url ?? undefined });
+      continue;
+    }
+    const [now] = await chrome.bookmarks.get(child.id);
+    if (now.parentId !== op.parent || now.index !== index) {
+      await chrome.bookmarks.move(child.id, { parentId: op.parent, index });
+    }
+  }
+}
+
+let running = null;
+let again = false;
+
+function sync() {
+  if (running) {
+    again = true;
+    return running;
+  }
+  running = (async () => {
+    do {
+      again = false;
+      // Tiap putaran mengisi folder satu tingkat lebih dalam. Batas ini hanya
+      // pengaman; sisanya dilanjutkan pada jadwal berikutnya.
+      for (let round = 0; round < 100; round++) {
+        const { ops } = await call("sync/round", await snapshot());
+        if (!ops.length) break;
+        for (const op of ops) {
+          // Satu perintah gagal (misalnya bookmark baru saja dihapus pengguna)
+          // tidak menghentikan yang lain; putaran berikutnya menghitung ulang.
+          await apply(op).catch((e) => console.warn("bookmark:", op.op, e.message));
+        }
+      }
+    } while (again);
+    await chrome.storage.session.remove("syncError");
+  })()
+    .catch((e) => {
+      console.error("sinkronisasi:", e.message);
+      return chrome.storage.session.set({ syncError: e.message });
+    })
+    .finally(() => (running = null));
+  return running;
+}
+
+let timer;
+async function bookmarksChanged() {
+  const { config } = await chrome.storage.session.get("config");
+  if (!config?.sync || running) return; // perubahan dari kita sendiri
+  clearTimeout(timer);
+  timer = setTimeout(sync, 3000);
+}
+for (const event of ["onCreated", "onRemoved", "onChanged", "onMoved", "onChildrenReordered"]) {
+  chrome.bookmarks[event].addListener(bookmarksChanged);
+}
+
+// --- Manajer memori ---
+
+const dirtyKey = (id) => `dirty:${id}`;
+
+async function trimMemory() {
+  const [tabs, dirty, memory] = await Promise.all([
+    chrome.tabs.query({}),
+    chrome.storage.session.get(null),
+    chrome.system.memory.getInfo(),
+  ]);
+  const { discard } = await call("memory/decide", {
+    free_ram: memory.availableCapacity / memory.capacity,
+    tabs: tabs.map((t) => ({
+      id: t.id,
+      active: t.active,
+      pinned: t.pinned,
+      audible: !!t.audible,
+      discarded: t.discarded || t.status === "unloaded",
+      dirty: dirtyKey(t.id) in dirty,
+      web: isWeb(t.url),
+      idleMs: Math.max(0, Math.round(Date.now() - (t.lastAccessed ?? Date.now()))),
+    })),
+  });
+  for (const id of discard) {
+    // Keadaan bisa berubah sejak keputusan dibuat.
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    const busy = !tab || tab.active || tab.audible || dirtyKey(id) in (await chrome.storage.session.get(dirtyKey(id)));
+    if (!busy) await chrome.tabs.discard(id).catch((e) => console.warn("tab:", e.message));
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message === "dirty" && sender.tab) chrome.storage.session.set({ [dirtyKey(sender.tab.id)]: 1 });
+  if (message === "sync" && !sender.tab?.url?.startsWith("http")) {
+    configure().then(sync).then(() => reply(true));
+    return true;
+  }
+});
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status === "loading" && change.url) chrome.storage.session.remove(dirtyKey(id));
+});
+chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(dirtyKey(id)));
+
+// --- Jadwal ---
+
+async function configure() {
+  const config = await call("config");
+  await chrome.storage.session.set({ config });
+  const schedule = (name, on, periodInMinutes) =>
+    on ? chrome.alarms.create(name, { periodInMinutes }) : chrome.alarms.clear(name);
+  await schedule("sync", config.sync, 5);
+  await schedule("memory", config.memory, 1);
+  await chrome.scripting.unregisterContentScripts();
+  if (config.memory) {
+    await chrome.scripting.registerContentScripts([
+      { id: "dirty", js: ["dirty.js"], matches: ["<all_urls>"], allFrames: true, runAt: "document_start", persistAcrossSessions: false },
+    ]);
+  }
+  return config;
+}
+
+chrome.alarms.onAlarm.addListener(({ name }) => (name === "sync" ? sync() : trimMemory().catch((e) => console.error("memori:", e.message))));
+chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+
+async function start() {
+  // `session` kosong berarti browser baru dibuka, bukan service worker yang bangun lagi.
+  const { config } = await chrome.storage.session.get("config");
+  if (!config && (await configure()).sync) await sync();
+}
+start().catch((e) => console.error("jembatan Lincah:", e.message));

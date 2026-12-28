@@ -2,6 +2,7 @@
 
 use std::{
     cell::Cell,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -10,10 +11,11 @@ use std::{
 
 use cef::*;
 
-use crate::{Config, prefs, switch_value};
+use crate::{Config, bridge, prefs, switch_value};
 
 pub fn new_app(config: Config) -> App {
-    LincahApp::new(LincahBrowserProcess::new(
+    let companion = config.companion.as_ref().map(|(dir, _)| dir.clone());
+    LincahApp::new(companion, LincahBrowserProcess::new(
         config,
         LincahClient::new(LincahLifeSpan::new(Arc::default(), Cell::new(false))),
     ))
@@ -21,10 +23,23 @@ pub fn new_app(config: Config) -> App {
 
 wrap_app! {
     struct LincahApp {
+        companion: Option<PathBuf>,
         browser_process: BrowserProcessHandler,
     }
 
     impl App {
+        // `process_type` kosong berarti proses browser.
+        fn on_before_command_line_processing(
+            &self,
+            process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            let is_browser = process_type.is_none_or(|t| t.to_string().is_empty());
+            if let (true, Some(dir), Some(line)) = (is_browser, &self.companion, command_line) {
+                bridge::load_companion(line, dir);
+            }
+        }
+
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(self.browser_process.clone())
         }
@@ -55,6 +70,11 @@ wrap_browser_process_handler! {
             let url = command_line.and_then(|line| switch_value(line, "url"));
             open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
             1
+        }
+
+        fn default_request_context_handler(&self) -> Option<RequestContextHandler> {
+            let (_, handler) = self.config.companion.as_ref()?;
+            Some(bridge::new_handler(handler.clone()))
         }
 
         // Dipakai untuk tab dan jendela yang dibuat dari UI Chromium.

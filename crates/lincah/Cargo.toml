@@ -15,3 +15,11 @@ typecheck = ["chromium-integration/typecheck"]
 
 [dependencies]
 chromium-integration = { path = "../chromium-integration" }
+browser-sync = { path = "../browser-sync" }
+memory-manager = { path = "../memory-manager" }
+serde.workspace = true
+serde_json.workspace = true
+
+# DPAPI: kata sandi sinkronisasi hanya terbaca oleh akun Windows ini.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

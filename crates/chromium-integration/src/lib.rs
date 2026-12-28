@@ -4,11 +4,13 @@
 //! ekstensi, unduhan, riwayat, dan DevTools adalah UI Chromium asli. *Alloy
 //! style* tidak dipakai karena tidak mendukung API ekstensi.
 
+mod bridge;
 mod browser;
 mod prefs;
 
 use std::{io::Write, path::PathBuf};
 
+pub use bridge::Handler;
 use cef::{args::Args, *};
 
 /// Tipe yang dibutuhkan titik masuk Windows.
@@ -18,7 +20,7 @@ pub mod cef_entry {
 }
 
 /// Konfigurasi yang ditentukan aplikasi, tanpa tipe CEF.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Config {
     /// Folder data pengguna. Harus khusus aplikasi ini.
     pub user_data_dir: PathBuf,
@@ -26,6 +28,8 @@ pub struct Config {
     pub start_url: String,
     /// Melepas tab lama dari RAM lewat Memory Saver bawaan Chromium.
     pub memory_saver: bool,
+    /// Folder ekstensi pendamping dan kode yang menjawabnya.
+    pub companion: Option<(PathBuf, Handler)>,
 }
 
 impl Config {
