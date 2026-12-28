@@ -16,7 +16,8 @@ jobs:
       CEF_PATH: ${{ github.workspace }}\.cef
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             .cef
@@ -33,6 +34,15 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cargo build --locked --release -p lincah --lib
           if ($LASTEXITCODE) { exit 1 }
+      # Disimpan sebelum uji, supaya uji yang gagal tidak mengulang build penuh.
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            .cef
+            ~/.cargo/registry
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: Kemas
         shell: pwsh
         run: |

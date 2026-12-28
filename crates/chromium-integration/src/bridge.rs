@@ -51,7 +51,7 @@ wrap_request_context_handler! {
             let url = CefString::from(&request?.url()).to_string();
             let path = url.strip_prefix(PREFIX)?.to_string();
             let allowed = request_initiator.is_some_and(|origin| {
-                origin.to_string().trim_end_matches('/') == format!("chrome-extension://{COMPANION_ID}")
+                origin.to_string().trim_end_matches('/') == companion_origin()
             });
             Some(BridgeRequest::new(allowed.then(|| self.handler.clone()), path))
         }
@@ -124,6 +124,15 @@ wrap_resource_handler! {
                 response.set_status(reply.status);
                 response.set_mime_type(Some(&"application/json".into()));
                 response.set_header_by_name(Some(&"Cache-Control".into()), Some(&"no-store".into()), 1);
+                // CEF menerapkan CORS pada jawaban ini juga, tanpa melihat
+                // `host_permissions`. Tanpa izin ini fetch dari ekstensi gagal.
+                if self.handler.is_some() {
+                    response.set_header_by_name(
+                        Some(&"Access-Control-Allow-Origin".into()),
+                        Some(&companion_origin().as_str().into()),
+                        1,
+                    );
+                }
             }
             if let Some(length) = response_length {
                 *length = reply.body.len() as i64;
@@ -148,6 +157,10 @@ wrap_resource_handler! {
             i32::from(n > 0)
         }
     }
+}
+
+fn companion_origin() -> String {
+    format!("chrome-extension://{COMPANION_ID}")
 }
 
 fn body(request: &Request) -> Vec<u8> {
