@@ -11,10 +11,18 @@ from banding import breakdown, cpu, used  # noqa: E402
 from gate import OUT, Browser, shot  # noqa: E402
 
 PAGE = "chrome-extension://phkibihidabomfigidpgcijlhnmdeicf/sync.html"
-SITES = ["https://www.detik.com/", "https://www.kompas.com/", "https://www.tribunnews.com/", "https://www.liputan6.com/",
+SITES = ["https://www.youtube.com/watch?v=aqz-KE-bpKQ", "https://www.google.com/search?q=cuaca+jakarta", "https://www.instagram.com/",
+         "https://x.com/", "https://open.spotify.com/", "https://www.detik.com/", "https://www.kompas.com/", "https://www.tribunnews.com/", "https://www.liputan6.com/",
          "https://edition.cnn.com/", "https://www.theguardian.com/international", "https://id.wikipedia.org/wiki/Indonesia"]
 INFO = """({judul: document.title, berkas: performance.getEntriesByType('resource').length,
-  teks: document.body.innerText.length, tinggi: document.documentElement.scrollHeight})"""
+  teks: document.body.innerText.length, tinggi: document.documentElement.scrollHeight,
+  awal_teks: document.body.innerText.slice(0, 160),
+  video: [...document.querySelectorAll('video')].map(v => [v.videoWidth, v.videoHeight, v.paused, Math.round(v.currentTime), v.error?.code ?? null])})"""
+# Instagram dan X memakai H.264/AAC; Spotify memakai DRM Widevine.
+MEDIA = """(async () => { const drm = (c) => navigator.requestMediaKeySystemAccess('com.widevine.alpha',
+    [{initDataTypes: ['cenc'], audioCapabilities: [{contentType: c}]}]).then(() => true, (e) => String(e));
+  return {h264: MediaSource.isTypeSupported('video/mp4; codecs="avc1.64001f"'), aac: MediaSource.isTypeSupported('audio/mp4; codecs="mp4a.40.2"'),
+    widevine_aac: await drm('audio/mp4; codecs="mp4a.40.2"'), widevine_opus: await drm('audio/webm; codecs="opus"')}; })()"""
 
 
 def set_lite(b, on):
@@ -50,6 +58,8 @@ def main():
                 after, ram = cpu(b), breakdown(b)
                 rows[site][name] = {"ram_halaman_mb": sum(ram.get("renderer", [])), "ram_total_mb": sum(map(sum, ram.values())),
                                     "cpu_detik": used(before, after), **b.js(t, INFO)}
+                if "spotify" in site:
+                    rows[site][name]["media"] = b.js(t, MEDIA)
                 shot(f"lite_{SITES.index(site)}_{name}_{a.rep}")
             except Exception as e:
                 rows[site][name] = {"galat": str(e)[:300]}
