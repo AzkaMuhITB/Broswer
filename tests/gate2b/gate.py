@@ -256,14 +256,14 @@ def check_import(ev, app, chrome):
             b.js(t, "document.getElementById('importNow').click()")
             time.sleep(3)
             ev[turn] = b.js(t, "document.getElementById('imported').textContent")
-        ev["tautan"] = b.js(t, "[...document.querySelectorAll('#importExtensions a')].map(a => [a.textContent, a.href])")
+        ev["tawaran"] = b.js(t, "[...document.querySelectorAll('#importExtensions li')].map(r => [r.innerText.trim(), r.dataset.id])")
         ev["galat"] = b.js(t, "document.getElementById('error').textContent")
         ev["pohon"], ev["pohon_chrome"] = b.js(t, TREE), expected
         shot("2b_halaman_impor")
         urls = lambda tree: sorted(x for x in tree if x[2] or x[1] == "Kerja")
         return (urls(ev["pohon"]) == urls(expected) and len(urls(expected)) == 3 and ev["pertama"].startswith("2 bookmark disalin")
                 and ev["kedua"].startswith("0 bookmark disalin, 2 sudah ada") and not ev["galat"]
-                and ["Ekstensi Uji", f"https://chromewebstore.google.com/detail/{ext}"] in ev["tautan"])
+                and ["Ekstensi Uji", ext] in ev["tawaran"])
     finally:
         close(b, profile, "impor")
 
@@ -410,6 +410,71 @@ def check_update(ev, app):
         shutil.copytree(kept, folder)
 
 
+@gate("impor_ekstensi")
+def check_import_extensions(ev, app):
+    """Ekstensi asli dari Web Store: terpasang nonaktif, lalu aktif hanya setelah disetujui di dialog Chromium."""
+    wanted = {"ddkjiahejlhfcafbddmgiahcphecmpfh": "uBlock Origin Lite", "eimadpbcbfnmbkopoojfekhnkhdbieeh": "Dark Reader"}
+    profile, local = new_profile(), new_profile()
+    source = local / "Google" / "Chrome" / "User Data" / "Default"
+    for ext, name in wanted.items():
+        folder = source / "Extensions" / ext / "1_0"
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps(
+            {"name": name, "update_url": "https://clients2.google.com/service/update2/crx"}), encoding="utf-8")
+    (source / "Preferences").write_text("{}", encoding="utf-8")
+    state = f"""Promise.all({json.dumps(list(wanted))}.map(id => chrome.management.get(id)
+        .then(e => [e.name, e.enabled, e.installType], () => null)))"""
+    rows = "[...document.querySelectorAll('#importExtensions li')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())"
+
+    before, os.environ["LOCALAPPDATA"] = os.environ["LOCALAPPDATA"], str(local)
+    try:
+        b = Browser(app, profile)
+    finally:
+        os.environ["LOCALAPPDATA"] = before
+    try:
+        t = companion(b)
+        time.sleep(2)
+        b.js(t, "document.getElementById('importNow').click()")
+        time.sleep(3)
+        ev["ditawarkan"] = b.js(t, rows)
+        b.js(t, "document.getElementById('install').click()")
+        for second in range(0, 75, 3):
+            time.sleep(3)
+            ev["terpasang"] = b.js(t, state)
+            if all(ev["terpasang"]):
+                break
+        ev["detik"] = second + 3
+        time.sleep(3)
+        shot("2b_ekstensi_terpasang")
+        ev["baris"] = b.js(t, rows)
+        ev["galat"] = b.js(t, "document.getElementById('error').textContent")
+        ev["tombol_terpasang"] = [n for n, _ in uia_buttons(b) if n][:60]
+        ev["persetujuan"] = []
+        for ext in wanted:
+            b.js(t, f"document.querySelector('[data-id={ext}] button')?.click()")
+            time.sleep(4)
+            buttons = uia_buttons(b)
+            ev["persetujuan"].append([n for n, _ in buttons if "nable" in n or "dd ext" in n])
+            shot(f"2b_setujui_{ext[:4]}")
+            button = next((c for n, c in buttons if n in ("Enable extension", "Add extension", "Enable")), None)
+            if button:
+                button.click_input()
+            time.sleep(4)
+        ev["setelah_disetujui"] = b.js(t, state)
+        ev["baris_akhir"] = b.js(t, rows)
+    finally:
+        close(b, profile, "impor ekstensi")
+    b = Browser(app, profile)
+    try:
+        t = companion(b)
+        time.sleep(5)
+        ev["setelah_buka_ulang"] = b.js(t, state)
+    finally:
+        close(b, profile, "impor ekstensi 2")
+    return (all(x and not x[1] for x in ev["terpasang"]) and all(x and x[1] for x in ev["setelah_disetujui"])
+            and all(x and x[1] for x in ev["setelah_buka_ulang"]) and not ev["galat"])
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -466,6 +531,7 @@ def main():
     check_second_profile(app)
     check_only_profile_3(app)
     check_update(app)
+    check_import_extensions(app)
     check_discard(app, chrome)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():

@@ -137,13 +137,18 @@ fn bookmarks(profile: &Path) -> Result<BTreeMap<&'static str, Vec<Bookmark>>, St
     Ok(out)
 }
 
+/// Bentuk ID ekstensi Chromium.
+pub fn is_extension_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
+}
+
 /// Ekstensi dari Web Store. Yang lain tidak bisa dipasang ulang lewat tautan.
 fn extensions(dir: &Path) -> Vec<Extension> {
     let entries = fs::read_dir(dir).into_iter().flatten().flatten();
     let mut found: Vec<_> = entries
         .filter_map(|entry| {
             let id = entry.file_name().into_string().ok()?;
-            if id.len() != 32 || !id.bytes().all(|b| (b'a'..=b'p').contains(&b)) {
+            if !is_extension_id(&id) {
                 return None;
             }
             let versions = fs::read_dir(entry.path()).ok()?.flatten().map(|v| v.path());

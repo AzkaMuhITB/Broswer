@@ -13,6 +13,8 @@
   small { opacity: .75; } li { overflow-wrap: anywhere; }
   [role=alert] { color: light-dark(#b00020, #ff8a9a); }
   #error:not(:empty) { position: sticky; top: 0; z-index: 1; margin: 0; padding: .75em 1em; background: #b3261e; color: #fff; border-radius: 4px; }
+  #importExtensions { list-style: none; padding: 0; } #importExtensions li { display: flex; align-items: center; gap: .75rem; padding: .4rem 0; }
+  #importExtensions label { margin: 0; flex: 1; font-weight: 400; } #importExtensions button { margin: 0; }
 </style>
 <h1>Pengaturan Broswer</h1>
 <p><small id="version"></small></p>
@@ -46,7 +48,7 @@
 </form>
 <section id="import">
   <h2>Impor dari Chrome atau browser lain</h2>
-  <p>Menyalin bookmark dan menampilkan ekstensi yang bisa kamu pasang. Bookmark yang sudah ada tidak digandakan, dan browser asalnya tidak diubah. Kata sandi dan riwayat tidak ikut.</p>
+  <p>Menyalin bookmark, lalu menawarkan ekstensi yang sama untuk dipasang. Bookmark yang sudah ada tidak digandakan, dan browser asalnya tidak diubah. Kata sandi dan riwayat tidak ikut.</p>
   <p id="noChrome" hidden>Tidak ada browser yang ditemukan di lokasi biasanya. Isi lokasi profilnya di bawah.</p>
   <label for="profile">Profil</label>
   <select id="profile"></select>
@@ -59,7 +61,12 @@
     <button id="findPath">Cari</button>
   </details>
   <p id="imported" role="status"></p>
-  <div id="importExtensions"></div>
+  <form id="extensionForm" hidden>
+    <h2>Ekstensi yang belum ada di sini</h2>
+    <p><small>Diunduh dari Chrome Web Store. Tiap ekstensi tetap mati sampai kamu menyetujui izinnya. Login dan pengaturan di dalam ekstensi tidak ikut pindah.</small></p>
+    <ul id="importExtensions"></ul>
+    <button id="install">Pasang yang dicentang</button>
+  </form>
 </section>
 <h2>Sinkronisasi</h2>
 <form id="setup" hidden>

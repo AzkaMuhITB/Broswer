@@ -108,6 +108,29 @@ struct Prefs<'a> {
     all: &'a dyn Preferences,
 }
 
+/// Daftar pemasangan awal milik Chromium, per profil. Chromium mengunduhnya dari
+/// Web Store dan membiarkannya nonaktif sampai pengguna menyetujui.
+const INSTALL_LIST: &str = "extensions.install.initiallist";
+
+/// Menambah ekstensi ke daftar itu. Yang sudah ada tidak boleh dibuang dari
+/// daftar, karena Chromium akan mencopot ekstensinya.
+fn install(ids: Vec<String>, prefs: &Prefs) -> Result<Value, String> {
+    if ids.len() > 200 || !ids.iter().all(|id| import::is_extension_id(id)) {
+        return Err("ID ekstensi tidak valid".into());
+    }
+    let found = prefs.all.read(prefs.profile, &[INSTALL_LIST])?;
+    let Some((_, Value::Array(mut list))) = found.into_iter().find(|(name, _)| name == INSTALL_LIST) else {
+        return Err("Chromium ini tidak mendukung pemasangan dari daftar".into());
+    };
+    for id in ids.into_iter().map(Value::from) {
+        if !list.contains(&id) {
+            list.push(id);
+        }
+    }
+    prefs.all.write(prefs.profile, INSTALL_LIST, &Value::Array(list))?;
+    Ok(json!({}))
+}
+
 /// Satu putaran. Preferensi diurus di sini, sisanya oleh ekstensi pendamping.
 fn round(sync: &mut Sync, mut snapshot: Snapshot, prefs: &Prefs) -> Result<Value, String> {
     snapshot.values.retain(|key, _| !key.starts_with(PREF));
@@ -168,6 +191,9 @@ fn answer(
     }
     let memory = policy.is_some() || settings.values.memory;
     drop(settings); // sinkronisasi bisa lama; jangan menahan manajer memori
+    if path == "extensions/install" {
+        return install(read(body)?, prefs);
+    }
     let mut guard = sync.lock().map_err(|_| BROKEN)?;
     let sync = guard.as_mut().map_err(|e| e.clone())?;
     Ok(match path {
@@ -271,6 +297,19 @@ mod tests {
         assert!(enabled("Profile 3") && !enabled(FIRST_PROFILE) && !enabled("Profile 4"));
         assert!(dir.join("sync").join("Profile 3").join("state.json").is_file());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn install_list_only_grows_and_rejects_bad_ids() {
+        let fake = Fake::default();
+        let prefs = Prefs { profile: FIRST_PROFILE, all: &fake };
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        assert!(install(vec![a.clone()], &prefs).is_err(), "preferensi tidak dikenal");
+        fake.write(FIRST_PROFILE, INSTALL_LIST, &json!([a])).unwrap();
+        install(vec![b.clone(), a.clone()], &prefs).unwrap();
+        assert_eq!(fake.0.lock().unwrap()[INSTALL_LIST], json!([a, b]));
+        assert!(install(vec!["../x".into()], &prefs).is_err());
+        assert!(install(vec!["z".repeat(32)], &prefs).is_err());
     }
 
     #[test]

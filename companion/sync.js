@@ -39,7 +39,7 @@ async function showMissing(parent, extensions, title) {
   const list = add(parent, "ul");
   for (const extension of missing) {
     const link = add(add(list, "li"), "a", extension.name);
-    link.href = `https://chromewebstore.google.com/detail/${extension.id}`;
+    link.href = webStore(extension.id);
     link.target = "_blank";
   }
 }
@@ -147,9 +147,75 @@ $("importNow").addEventListener("click", () => run(async () => {
   for (const [name, nodes] of Object.entries(bookmarks)) await importInto(targets[name], nodes, result);
   $("imported").textContent = `${result.added} bookmark disalin, ${result.skipped} sudah ada`
     + (result.failed ? `, ${result.failed} gagal.` : ".");
-  $("importExtensions").replaceChildren();
-  await showMissing($("importExtensions"), extensions, "Ekstensi yang belum ada di sini");
+  await offerExtensions(extensions);
 }));
+
+const webStore = (id) => `https://chromewebstore.google.com/detail/${id}`;
+
+async function offerExtensions(extensions) {
+  const enabled = new Set((await chrome.management.getAll()).filter((e) => e.enabled).map((e) => e.id));
+  const missing = extensions.filter((e) => /^[a-p]{32}$/.test(e.id) && !enabled.has(e.id));
+  $("extensionForm").hidden = !missing.length;
+  $("importExtensions").replaceChildren(...missing.map(({ id, name }) => {
+    const row = document.createElement("li");
+    row.dataset.id = id;
+    const label = add(row, "label");
+    const box = add(label, "input");
+    box.type = "checkbox";
+    box.checked = true;
+    label.append(name);
+    add(row, "span");
+    return row;
+  }));
+}
+
+/** Menampilkan kemajuan satu ekstensi. Mengembalikan true bila tidak perlu ditunggu lagi. */
+async function showProgress(row, late) {
+  const id = row.dataset.id;
+  const found = await chrome.management.get(id).catch(() => null);
+  const state = found?.enabled ? "on" : found ? "off" : late ? "none" : "wait";
+  if (row.dataset.state === state) return state !== "wait";
+  row.dataset.state = state;
+  const status = row.lastElementChild;
+  status.replaceChildren({ on: "Aktif", off: "", none: "Tidak bisa otomatis. ", wait: "Mengunduh…" }[state]);
+  if (state === "off") {
+    const button = add(status, "button", "Aktifkan");
+    button.type = "button";
+    // Chromium menampilkan izinnya dan meminta persetujuan.
+    button.addEventListener("click", () => chrome.management.setEnabled(id, true).then(
+      () => showProgress(row, true),
+      (e) => console.warn("aktifkan:", e.message),
+    ));
+  }
+  if (state === "none") {
+    const link = add(status, "a", "Buka di Web Store");
+    link.href = webStore(id);
+    link.target = "_blank";
+  }
+  return state !== "wait";
+}
+
+// Persetujuan juga bisa diberikan lewat dialog Chromium sendiri.
+for (const event of ["onInstalled", "onEnabled", "onDisabled"]) {
+  chrome.management[event].addListener(({ id }) => {
+    const row = $("importExtensions").querySelector(`[data-id="${id}"][data-state]`);
+    if (row) showProgress(row, true);
+  });
+}
+
+$("extensionForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(async () => {
+    const rows = [...$("importExtensions").children].filter((row) => row.querySelector("input").checked);
+    if (!rows.length) return;
+    await call("extensions/install", rows.map((row) => row.dataset.id));
+    for (let second = 0; second <= 60; second += 2) {
+      const done = await Promise.all(rows.map((row) => showProgress(row, second >= 60)));
+      if (done.every(Boolean)) break;
+      await new Promise((next) => setTimeout(next, 2000));
+    }
+  });
+});
 
 const saveSettings = async (change) => call("settings/set", { ...(await call("settings/get")), ...change });
 
