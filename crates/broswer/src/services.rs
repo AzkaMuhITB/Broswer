@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::{
     import,
+    passwords::Passwords,
     settings::{Settings, Values},
     update::Updater,
     vault::SystemVault,
@@ -73,13 +74,15 @@ pub const SHARED_PREFS: [&str; 16] = [
 pub trait Preferences: Send + std::marker::Sync {
     fn read(&self, profile: &str, names: &[&str]) -> Result<Vec<(String, Value)>, String>;
     fn write(&self, profile: &str, name: &str, value: &Value) -> Result<(), String>;
+    /// Jawaban `Runtime.evaluate` dari halaman bawaan Chromium yang sedang terbuka.
+    fn run_in_page(&self, profile: &str, url: &str, script: &str, limit: Duration) -> Result<Value, String>;
 }
 
 pub fn handler(
     sync_dir: PathBuf,
     settings: Settings,
     policy: Option<Policy>,
-    prefs: Box<dyn Preferences>,
+    prefs: Arc<dyn Preferences>,
     updater: Option<Arc<Updater>>,
 ) -> Handler {
     // Tiap profil punya bookmark sendiri, jadi keadaan sinkronisasinya juga
@@ -94,6 +97,7 @@ pub fn handler(
         Ok::<_, String>(state.clone())
     };
     let settings = Mutex::new(settings);
+    let passwords = Passwords::default();
     Arc::new(move |profile, path, body| {
         if let Some(action) = path.strip_prefix("update/") {
             let updater = updater.as_ref().ok_or("folder Broswer tidak dapat ditulisi, jadi tidak bisa diperbarui")?;
@@ -103,13 +107,18 @@ pub fn handler(
             return write(json!(updater.status()));
         }
         let sync = sync_of(profile)?;
+        match path {
+            "passwords/start" => return write(passwords.start(profile, sync, prefs.clone())?),
+            "passwords/status" => return write(passwords.status(profile)?),
+            _ => {}
+        }
         write(answer(path, body, &sync, &settings, &policy, &Prefs { profile, all: &*prefs })?)
     })
 }
 
-const BROKEN: &str = "layanan berhenti karena galat internal";
+pub const BROKEN: &str = "layanan berhenti karena galat internal";
 
-type SyncState = Mutex<Result<Sync, String>>;
+pub type SyncState = Mutex<Result<Sync, String>>;
 
 /// Preferensi profil yang sedang dilayani.
 struct Prefs<'a> {
@@ -230,7 +239,7 @@ fn write(value: Value) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&value).map_err(|e| e.to_string())
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO).as_millis() as u64
 }
 
@@ -270,13 +279,16 @@ mod tests {
             self.0.lock().unwrap().insert(name.into(), value.clone());
             Ok(())
         }
+        fn run_in_page(&self, _: &str, _: &str, _: &str, _: Duration) -> Result<Value, String> {
+            Err("tidak ada halaman".into())
+        }
     }
 
     #[test]
     fn memory_manager_follows_the_saved_setting() {
         let dir = std::env::temp_dir().join(format!("broswer-layanan-{}", std::process::id()));
         let (settings, _) = Settings::open(dir.join("settings.json"));
-        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()), None);
+        let handler = handler(dir.join("sync"), settings, None, Arc::new(Fake::default()), None);
         let call = |path: &str, body: &str| handler(FIRST_PROFILE, path, body.as_bytes());
         let tabs = r#"{"free_ram":0.5,"tabs":[{"id":7,"active":false,"pinned":false,"audible":false,
             "discarded":false,"dirty":false,"web":true,"host":"a.test","idleMs":600000}]}"#;
@@ -296,7 +308,7 @@ mod tests {
         let cloud = dir.join("cloud");
         std::fs::create_dir_all(&cloud).unwrap();
         let (settings, _) = Settings::open(dir.join("settings.json"));
-        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()), None);
+        let handler = handler(dir.join("sync"), settings, None, Arc::new(Fake::default()), None);
         let enable = json!({ "folder": cloud, "passphrase": "kata sandi untuk uji", "name": "A" }).to_string();
         handler("Profile 3", "sync/enable", enable.as_bytes()).unwrap();
         let enabled = |profile: &str| {

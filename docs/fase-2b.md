@@ -157,3 +157,13 @@ Secara teknis berfungsi di Chromium 158: bookmark, kata sandi situs, dan satu se
 - Batasnya: kalau `broswer.exe` atau `broswer.dll` versi baru sendiri tidak bisa dimuat, kode pemulihan juga tidak berjalan. Karena itu rilis hanya dibuat setelah semua gate lulus.
 - Merilis: commit dengan `[rilis]` di pesannya. Angka keempat versi adalah nomor run, jadi selalu naik.
 - Dijaga oleh gate `pembaruan_otomatis`.
+
+## Sinkronisasi kata sandi
+
+- Hanya atas permintaan, lewat tombol di halaman pengaturan. Chromium memberikan isi kata sandi hanya ke halaman Pengelola Sandi, setelah pengguna menjawab dialog Windows (PIN, sidik jari, atau kata sandi akun). Persetujuan itu tidak dilewati.
+- Broswer menjalankan skripnya di halaman itu dari dalam proses browser (`run_in_page`). Ekstensi pendamping hanya menerima jumlah yang berubah, tidak pernah isinya.
+- Di folder cloud, isinya ada di berkas `.broswersandi` tersendiri dengan enkripsi yang sama seperti `.broswersync`. Di laptop, keadaannya disimpan di `sandi.dat` yang dilindungi DPAPI.
+- Perubahan terakhir yang menang, dan penghapusan ikut disinkronkan. Kalau laptop yang baru bergabung punya kata sandi berbeda untuk situs dan nama pengguna yang sama, yang dipakai adalah yang sudah ada di folder.
+- Kalau semua kata sandi di satu laptop tiba-tiba hilang, putarannya dibatalkan supaya tidak menghapus yang di laptop lain.
+- Tidak ikut: passkey, kata sandi aplikasi Android, login HTTP, dan login lewat akun lain (federasi).
+- Dijaga oleh gate `sandi`, yang menjawab dialog Windows asli.

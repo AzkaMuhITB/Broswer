@@ -565,6 +565,107 @@ def check_auto_update(ev, app):
             and ev["terbukti_jalan"] and ev["versi_setelah_pulih"] == new_version and ev["ditolak"] == "99.0.0.0")
 
 
+@gate("sandi")
+def check_passwords(ev, app):
+    """Kata sandi asli Chromium pindah antar profil, dengan dialog Windows asli yang harus dijawab."""
+    import subprocess
+    from pywinauto import Desktop
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        ev["alasan"] = "mengganti kata sandi akun Windows, jadi hanya di mesin uji sekali pakai"
+        return False
+    windows_password = "UjiBroswer12345"
+    subprocess.run(["net", "user", os.environ["USERNAME"], windows_password], check=True, capture_output=True)
+    cloud, a, b_dir = new_profile(), new_profile(), new_profile()
+    api = "chrome.passwordsPrivate"
+    ev["dialog"] = []
+
+    def dialog():
+        return next(iter(Desktop(backend="uia").windows(class_name="Credential Dialog Xaml Host")), None)
+
+    def answer(accept=True):
+        d = dialog()
+        if not d:
+            return
+        ev["dialog"].append([c.window_text() for c in d.descendants() if "passwords" in c.window_text()][:1])
+        if accept:
+            field = d.descendants(control_type="Edit")[0]
+            field.click_input()
+            field.type_keys(windows_password)
+        next(c for c in d.descendants(control_type="Button") if c.window_text() == ("OK" if accept else "Cancel")).click_input()
+        time.sleep(2)
+
+    def sync(b, t, accept=True):
+        b.js(t, "document.getElementById('passwords').click()")
+        for _ in range(60):
+            time.sleep(1)
+            text = b.js(t, "document.getElementById('passwordStatus').textContent + document.getElementById('error').textContent")
+            if text and not text.startswith("Menunggu"):
+                return text
+            answer(accept)
+        shot("2b_sandi_macet")
+        return "terlalu lama: " + text
+
+    def read(b):
+        """Isi sebenarnya, dibaca dari halaman Pengelola Sandi."""
+        t = b.new_tab("chrome://password-manager/passwords")
+        time.sleep(3)
+        b.js(t, f"""void {api}.getSavedPasswordList().then(l => {api}.requestCredentialsDetails(l.map(e => e.id))).then(
+            l => window.isi = l.map(e => [e.affiliatedDomains[0].signonRealm, e.username, e.password]).sort(), e => window.isi = String(e))""")
+        for _ in range(20):
+            time.sleep(1)
+            found = b.js(t, "window.isi ?? null")
+            if found is not None:
+                return t, found
+            answer()
+        return t, "tidak terbaca"
+
+    add = lambda url, name, password: (f"{api}.addPassword({{url: '{url}', username: '{name}', password: '{password}',"  # noqa: E731
+                                       "note: '', useAccountStore: false}).then(() => null)")
+    b = Browser(app, a)
+    try:
+        t = b.new_tab("chrome://password-manager/passwords")
+        time.sleep(3)
+        b.js(t, add("https://satu.test/masuk", "saya", "rahasia-satu"))
+        b.js(t, add("https://dua.test/", "", "rahasia-dua"))
+        b.http(f"close/{t['id']}")
+        t = enable(b, cloud, "A", PASS)
+        ev["A_dibatalkan"] = sync(b, t, accept=False)
+        ev["berkas_setelah_batal"] = len(list(cloud.glob("*.broswersandi")))
+        ev["A_pertama"] = sync(b, t)
+        shot("2b_sandi")
+    finally:
+        close(b, a, "sandi A")
+    b = Browser(app, b_dir)
+    try:
+        t = enable(b, cloud, "B", PASS)
+        ev["B_pertama"] = sync(b, t)
+        t, ev["B_isi"] = read(b)
+        b.js(t, f"""{api}.getSavedPasswordList().then(async l => {{
+            const find = site => l.find(e => e.affiliatedDomains[0].signonRealm === site);
+            await {api}.changeCredential({{...find("https://satu.test/"), password: "rahasia-baru", note: ""}});
+            const old = find("https://dua.test/");
+            await {api}.removeCredential(old.id, old.storedIn); return null; }})""")
+        time.sleep(1)
+        b.http(f"close/{t['id']}")
+        ev["B_kedua"] = sync(b, companion(b))
+    finally:
+        close(b, b_dir, "sandi B")
+    b = Browser(app, a)
+    try:
+        ev["A_kedua"] = sync(b, companion(b))
+        _, ev["A_isi"] = read(b)
+    finally:
+        close(b, a, "sandi A 2")
+    stored = [*cloud.iterdir(), *(p for d in (a, b_dir) for p in (d / "Broswer Sync").iterdir())]
+    ev["berkas"] = sorted({p.name.split(".")[-1] for p in stored})
+    ev["bocor"] = [p.name for p in stored if b"rahasia-" in p.read_bytes() or b"satu.test" in p.read_bytes()]
+    return ("Gagal" in ev["A_dibatalkan"] and ev["berkas_setelah_batal"] == 0 and ev["A_pertama"].startswith("Selesai: 0 ditambahkan")
+            and ev["B_pertama"].startswith("Selesai: 2 ditambahkan")
+            and ev["B_isi"] == [["https://dua.test/", "", "rahasia-dua"], ["https://satu.test/", "saya", "rahasia-satu"]]
+            and "1 diperbarui, 1 dihapus" in ev["A_kedua"] and ev["A_isi"] == [["https://satu.test/", "saya", "rahasia-baru"]]
+            and ev["dialog"] and "broswersandi" in ev["berkas"] and not ev["bocor"])
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -624,6 +725,7 @@ def main():
     check_import_extensions(app)
     check_auto_update(app)
     check_discard(app, chrome)
+    check_passwords(app)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():
         print(f"{k:16} {v['status']}")

@@ -1,6 +1,7 @@
 //! Titik masuk Broswer.
 
 mod import;
+mod passwords;
 pub mod services;
 mod settings;
 mod update;
@@ -9,6 +10,7 @@ mod vault;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use chromium_integration::{Config, Savers};
@@ -28,6 +30,10 @@ impl Preferences for ChromiumPrefs {
     }
     fn write(&self, profile: &str, name: &str, value: &serde_json::Value) -> Result<(), String> {
         chromium_integration::write_profile_pref(profile, name, &value.to_string())
+    }
+    fn run_in_page(&self, profile: &str, url: &str, script: &str, limit: Duration) -> Result<serde_json::Value, String> {
+        let reply = chromium_integration::run_in_page(profile, url, script, limit)?;
+        serde_json::from_str(&reply).map_err(|_| "jawaban halaman tidak dikenal".into())
     }
 }
 
@@ -118,7 +124,7 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Option<Config>,
         user_data_dir.join("Broswer Sync"),
         settings,
         policy,
-        Box::new(ChromiumPrefs),
+        Arc::new(ChromiumPrefs),
         updater.clone(),
     );
     let config = Config {

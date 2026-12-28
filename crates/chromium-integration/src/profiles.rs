@@ -73,6 +73,15 @@ pub fn context(profile: &str) -> Option<RequestContext> {
     OPEN.with_borrow(|open| open.contexts.get(profile).cloned())
 }
 
+/// Browser milik `profile` yang memenuhi `wanted`.
+pub fn find(profile: &str, wanted: impl Fn(&Browser) -> bool) -> Option<Browser> {
+    // Disalin dulu: CEF bisa memanggil balik ke modul ini.
+    let ids: Vec<i32> = OPEN.with_borrow(|open| {
+        open.browsers.iter().filter(|(_, p)| *p == profile).map(|(id, _)| *id).collect()
+    });
+    ids.into_iter().filter_map(browser_host_get_browser_by_identifier).find(|browser| wanted(browser))
+}
+
 /// Wajib sebelum CEF dimatikan.
 pub fn close_all() {
     drop(OPEN.take());

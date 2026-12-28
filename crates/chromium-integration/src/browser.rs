@@ -11,7 +11,7 @@ use std::{
 
 use cef::*;
 
-use crate::{Config, Handler, download, prefs, profiles, switch_value};
+use crate::{Config, Handler, download, page, prefs, profiles, switch_value};
 
 pub fn new_app(config: Config) -> App {
     let (companion, handler) = config.companion.clone().unzip();
@@ -140,6 +140,7 @@ wrap_life_span_handler! {
             }
             if self.open.fetch_sub(1, Ordering::Relaxed) == 1 && !self.quitting.replace(true) {
                 download::cancel_all();
+                page::close_all();
                 profiles::close_all();
                 quit_message_loop();
             }

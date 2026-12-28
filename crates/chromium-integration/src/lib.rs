@@ -7,6 +7,7 @@
 mod bridge;
 mod browser;
 mod download;
+mod page;
 mod prefs;
 mod profiles;
 
@@ -14,6 +15,7 @@ use std::{io::Write, path::PathBuf, sync::Arc};
 
 pub use bridge::Handler;
 pub use download::download;
+pub use page::run_in_page;
 pub use prefs::{read_profile_prefs, write_profile_pref};
 use cef::{args::Args, *};
 

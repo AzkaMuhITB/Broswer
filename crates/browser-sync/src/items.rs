@@ -35,6 +35,11 @@ pub struct Change {
 }
 
 impl Shared {
+    /// Benar bila browser ini punya isi pada putaran terakhir.
+    pub fn had_values(&self) -> bool {
+        self.seen.as_ref().is_some_and(|seen| !seen.is_empty())
+    }
+
     pub fn absorb(&mut self, other: Items) {
         for (key, new) in other {
             let newer = self.items.get(&key).is_none_or(|old| (new.ts, &new.by) > (old.ts, &old.by));

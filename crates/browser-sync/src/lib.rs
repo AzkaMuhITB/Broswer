@@ -22,6 +22,10 @@ pub use merge::{Child, Node, Op};
 use serde::{Deserialize, Serialize};
 
 const EXTENSION: &str = "broswersync";
+/// Kata sandi dipisah, supaya hanya dibuka saat pengguna memintanya.
+const PASSWORDS: &str = "broswersandi";
+/// Keadaan kata sandi di perangkat ini, dilindungi `Vault`.
+const LOCAL_PASSWORDS: &str = "sandi.dat";
 const MAX_FILE: u64 = 64 << 20;
 const MIN_PASSPHRASE: usize = 10;
 /// Penghapusan sebanyak ini dalam satu putaran didahului cadangan.
@@ -160,7 +164,7 @@ impl Sync {
             return Err(format!("folder tidak ditemukan: {}", folder.display()));
         }
         let mut keys = Keys::new(passphrase.clone());
-        for path in sync_files(&folder)? {
+        for path in sync_files(&folder, EXTENSION)? {
             read_device(&path, &mut keys).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         let saved = Saved {
@@ -183,7 +187,8 @@ impl Sync {
     /// di browser dan data perangkat lain tidak disentuh.
     pub fn disable(&mut self) -> Result<(), String> {
         let Some(active) = &self.active else { return Ok(()) };
-        for path in [active.file(), self.dir.join("state.json")] {
+        let passwords = [active.passwords_file(), self.dir.join(LOCAL_PASSWORDS)];
+        for path in passwords.into_iter().chain([active.file(), self.dir.join("state.json")]) {
             match fs::remove_file(&path) {
                 Err(e) if e.kind() != ErrorKind::NotFound => {
                     return Err(format!("{}: {e}", path.display()));
@@ -224,7 +229,7 @@ impl Sync {
             self.backup("backup-awal.json", &snapshot.bookmarks)?;
         }
         let (mut devices, mut problems) = (Vec::new(), Vec::new());
-        for path in sync_files(&a.saved.folder)? {
+        for path in sync_files(&a.saved.folder, EXTENSION)? {
             match read_device(&path, &mut a.keys) {
                 Ok(file) => {
                     a.saved.state.absorb(file.records);
@@ -265,6 +270,34 @@ impl Sync {
         Ok(Changes { ops, values })
     }
 
+    /// Satu putaran kata sandi: yang ada di browser ini, lalu yang harus diubah
+    /// di sini. Tidak pernah ditulis tanpa enkripsi.
+    pub fn passwords(&mut self, now: u64, current: &Values) -> Result<Vec<Change>, String> {
+        let Some(a) = &mut self.active else { return Err("nyalakan sinkronisasi dulu".into()) };
+        let local = self.dir.join(LOCAL_PASSWORDS);
+        let mut shared: Shared = match fs::read(&local) {
+            Ok(sealed) => serde_json::from_slice(&self.vault.unprotect(&sealed)?)
+                .map_err(|_| "keadaan kata sandi rusak")?,
+            Err(e) if e.kind() == ErrorKind::NotFound => Shared::default(),
+            Err(e) => return Err(format!("{}: {e}", local.display())),
+        };
+        if current.is_empty() && shared.had_values() {
+            // Tanpa penjagaan ini, penyimpanan yang rusak menghapus kata sandi di semua laptop.
+            return Err("semua kata sandi di browser ini hilang, jadi tidak disinkronkan supaya yang di laptop lain aman".into());
+        }
+        for path in sync_files(&a.saved.folder, PASSWORDS)? {
+            // Berkas yang tidak terbaca menghentikan putaran: melanjutkan bisa mengembalikan sandi lama.
+            let plain = read_sealed(&path, &mut a.keys).map_err(|e| format!("{}: {e}", path.display()))?;
+            shared.absorb(serde_json::from_slice(&plain).map_err(|_| format!("{}: isi tidak dikenal", path.display()))?);
+        }
+        let changes = shared.step(current, &a.saved.device, now);
+        let state = serde_json::to_vec(&shared).map_err(|e| e.to_string())?;
+        write_atomic(&local, &self.vault.protect(&state)?)?;
+        let items = serde_json::to_vec(&shared.items).map_err(|e| e.to_string())?;
+        write_atomic(&a.passwords_file(), &a.keys.seal(a.saved.salt, &items)?)?;
+        Ok(changes)
+    }
+
     fn backup(&self, name: &str, bookmarks: &[Node]) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(bookmarks).map_err(|e| e.to_string())?;
         write_atomic(&self.dir.join(name), &json)
@@ -290,25 +323,32 @@ impl Active {
     fn file(&self) -> PathBuf {
         self.saved.folder.join(format!("{}.{EXTENSION}", self.saved.device))
     }
+
+    fn passwords_file(&self) -> PathBuf {
+        self.saved.folder.join(format!("{}.{PASSWORDS}", self.saved.device))
+    }
 }
 
-fn sync_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+fn sync_files(folder: &Path, extension: &str) -> Result<Vec<PathBuf>, String> {
     let entries = fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == EXTENSION) && p.is_file())
+        .filter(|p| p.extension().is_some_and(|e| e == extension) && p.is_file())
         .collect();
     files.sort();
     Ok(files)
 }
 
 fn read_device(path: &Path, keys: &mut Keys) -> Result<DeviceFile, String> {
+    serde_json::from_slice(&read_sealed(path, keys)?).map_err(|e| format!("isi tidak dikenal: {e}"))
+}
+
+fn read_sealed(path: &Path, keys: &mut Keys) -> Result<Vec<u8>, String> {
     if fs::metadata(path).map_err(|e| e.to_string())?.len() > MAX_FILE {
         return Err("berkas terlalu besar".into());
     }
-    let plain = keys.open(&fs::read(path).map_err(|e| e.to_string())?)?;
-    serde_json::from_slice(&plain).map_err(|e| format!("isi tidak dikenal: {e}"))
+    keys.open(&fs::read(path).map_err(|e| e.to_string())?)
 }
 
 /// Tulis ke berkas sementara lalu ganti nama, supaya tidak ada berkas setengah jadi.
@@ -335,6 +375,61 @@ mod tests {
         fn unprotect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
             Ok(p.into())
         }
+    }
+
+    #[test]
+    fn passwords_travel_encrypted_and_are_never_wiped_by_an_empty_browser() {
+        struct Flip;
+        impl Vault for Flip {
+            fn protect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(p.iter().map(|b| !b).collect())
+            }
+            fn unprotect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
+                self.protect(p)
+            }
+        }
+        let base = std::env::temp_dir().join(format!("broswer-sandi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let cloud = base.join("cloud");
+        fs::create_dir_all(&cloud).unwrap();
+        let open = |n: &str| Sync::open(base.join(n), Box::new(Flip)).unwrap();
+        let (mut a, mut b) = (open("a"), open("b"));
+        let one = Values::from([("https://satu.test/\nsaya".into(), "rahasia".into())]);
+        assert!(a.passwords(1, &one).is_err(), "sinkronisasi belum menyala");
+        for (sync, name) in [(&mut a, "A"), (&mut b, "B")] {
+            sync.enable(cloud.clone(), "kata sandi panjang".into(), name.into()).unwrap();
+        }
+        assert!(a.passwords(1, &one).unwrap().is_empty());
+        for dir in [&cloud, &base.join("a")] {
+            for file in fs::read_dir(dir).unwrap() {
+                let raw = fs::read(file.unwrap().path()).unwrap();
+                assert!(!raw.windows(7).any(|w| w == b"rahasia"), "kata sandi bocor");
+            }
+        }
+        let changes = b.passwords(2, &Values::new()).unwrap();
+        assert_eq!((changes.len(), &changes[0].value), (1, &Some("rahasia".into())));
+        assert!(b.passwords(3, &one).unwrap().is_empty());
+
+        // Browser yang tiba-tiba kosong tidak menghapus apa pun.
+        assert!(open("b").passwords(4, &Values::new()).is_err());
+        assert!(a.passwords(5, &one).unwrap().is_empty());
+
+        // Penghapusan satu kata sandi ikut ke perangkat lain.
+        let two = Values::from([("https://dua.test/\n".into(), "lain".into())]);
+        let mut both = one.clone();
+        both.extend(two.clone());
+        a.passwords(6, &both).unwrap();
+        assert_eq!(b.passwords(7, &one).unwrap().len(), 1);
+        b.passwords(8, &both).unwrap();
+        a.passwords(9, &two).unwrap();
+        let changes = b.passwords(10, &both).unwrap();
+        assert_eq!((changes.len(), &changes[0].value), (1, &None));
+
+        // Mematikan sinkronisasi menghapus salinannya.
+        a.disable().unwrap();
+        assert_eq!(sync_files(&cloud, PASSWORDS).unwrap().len(), 1);
+        assert!(!base.join("a").join(LOCAL_PASSWORDS).exists());
+        fs::remove_dir_all(base).unwrap();
     }
 
     fn snapshot(titles: &[&str]) -> Snapshot {

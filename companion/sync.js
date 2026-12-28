@@ -244,6 +244,28 @@ $("performance").addEventListener("click", (event) => {
   chrome.tabs.create({ url: "chrome://settings/performance" });
 });
 $("now").addEventListener("click", () => run(async () => {}));
+
+$("passwords").addEventListener("click", () => run(async () => {
+  $("passwordStatus").textContent = "Menunggu persetujuan Windows…";
+  // Hanya halaman ini yang boleh membaca kata sandi, dan hanya selama terbuka.
+  const page = await chrome.tabs.create({ url: "chrome://password-manager/passwords" });
+  try {
+    let result = await call("passwords/start");
+    while (result.state === "running") {
+      await new Promise((next) => setTimeout(next, 1000));
+      result = await call("passwords/status");
+    }
+    if (result.state === "failed") throw new Error(result.reason);
+    const { added, changed, removed, failed } = result;
+    $("passwordStatus").textContent = `Selesai: ${added} ditambahkan, ${changed} diperbarui, ${removed} dihapus di laptop ini`
+      + (failed ? `, ${failed} gagal.` : ".");
+  } catch (e) {
+    $("passwordStatus").textContent = "";
+    throw e;
+  } finally {
+    await chrome.tabs.remove(page.id).catch(() => {}); // bisa sudah ditutup pengguna
+  }
+}));
 $("off").addEventListener("click", () => {
   if (confirm("Matikan sinkronisasi di perangkat ini? Bookmark di browser ini tetap ada.")) run(() => call("sync/disable"));
 });

@@ -71,7 +71,7 @@
 </section>
 <h2>Sinkronisasi</h2>
 <form id="setup" hidden>
-  <p>Bookmark, daftar bacaan, pengaturan tampilan, daftar tab, dan daftar ekstensi disinkronkan lewat folder cloud milikmu, misalnya Google Drive atau OneDrive. Isinya dienkripsi sebelum ditulis. Riwayat dan kata sandi situs tidak ikut.</p>
+  <p>Bookmark, daftar bacaan, pengaturan tampilan, daftar tab, dan daftar ekstensi disinkronkan lewat folder cloud milikmu, misalnya Google Drive atau OneDrive. Isinya dienkripsi sebelum ditulis. Kata sandi situs hanya ikut kalau kamu menekan tombolnya nanti. Riwayat tidak ikut.</p>
   <label for="folder">Folder</label>
   <input id="folder" list="suggestions" required placeholder="C:\Users\kamu\OneDrive\Broswer">
   <datalist id="suggestions"></datalist>
@@ -88,6 +88,10 @@
   <ul id="problems" role="alert"></ul>
   <button id="now">Sinkronkan sekarang</button>
   <button id="off">Matikan di perangkat ini</button>
+  <h2>Kata sandi situs</h2>
+  <p>Halaman Pengelola Sandi akan terbuka, lalu Windows meminta PIN, sidik jari, atau kata sandi Windows-mu. Tekan tombol ini di setiap laptop. Isinya dienkripsi dengan kata sandi sinkronisasi. Passkey tidak ikut.</p>
+  <button id="passwords">Sinkronkan kata sandi</button>
+  <p id="passwordStatus" role="status"></p>
   <div id="devices"></div>
 </section>
 <script type="module" src="sync.js"></script>
