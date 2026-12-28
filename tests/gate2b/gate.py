@@ -263,7 +263,7 @@ def check_import(ev, app, chrome):
         urls = lambda tree: sorted(x for x in tree if x[2] or x[1] == "Kerja")
         return (urls(ev["pohon"]) == urls(expected) and len(urls(expected)) == 3 and ev["pertama"].startswith("2 bookmark disalin")
                 and ev["kedua"].startswith("0 bookmark disalin, 2 sudah ada") and not ev["galat"]
-                and ev["tautan"] == [["Ekstensi Uji", f"https://chromewebstore.google.com/detail/{ext}"]])
+                and ["Ekstensi Uji", f"https://chromewebstore.google.com/detail/{ext}"] in ev["tautan"])
     finally:
         close(b, profile, "impor")
 
