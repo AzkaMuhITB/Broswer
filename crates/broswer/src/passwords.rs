@@ -32,7 +32,7 @@ const COLLECT: &str = "(async () => {
 
 const APPLY: &str = "(async (changes) => {
   const api = chrome.passwordsPrivate;
-  const entries = new Map(), done = { added: 0, changed: 0, removed: 0, failed: 0 };
+  const entries = new Map(), done = { added: 0, changed: 0, removed: 0, failed: [] };
   for (const e of await api.getSavedPasswordList())
     if (!e.isPasskey && !e.federationText)
       for (const d of e.affiliatedDomains) entries.set(d.signonRealm + '\\n' + e.username, e);
@@ -46,13 +46,14 @@ const APPLY: &str = "(async (changes) => {
       } else if (value) {
         await api.addPassword({ url, username, password: value.password, note: value.note, useAccountStore: false });
         done.added++;
-      } else if (entry && !gone.has(entry.id)
-          && entry.affiliatedDomains.every(d => removed.has(d.signonRealm + '\\n' + username))) {
+      } else if (entry && !gone.has(entry.id)) {
+        // Satu entri bisa mencakup beberapa alamat; hanya dihapus kalau semuanya dihapus.
+        if (!entry.affiliatedDomains.every(d => removed.has(d.signonRealm + '\\n' + username))) throw new Error();
         await api.removeCredential(entry.id, entry.storedIn);
         gone.add(entry.id);
         done.removed++;
       }
-    } catch { done.failed++; }
+    } catch { done.failed.push(key); }
   }
   return JSON.stringify(done);
 })";
@@ -65,7 +66,16 @@ struct Entry {
     note: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+/// Yang dilakukan halaman; `failed` berisi kunci yang tidak berubah.
+#[derive(Deserialize)]
+struct Applied {
+    added: usize,
+    changed: usize,
+    removed: usize,
+    failed: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 struct Done {
     added: usize,
     changed: usize,
@@ -116,15 +126,27 @@ impl Passwords {
 
 fn run(profile: &str, sync: &SyncState, chromium: &dyn Preferences) -> Result<Done, String> {
     let entries: Vec<Entry> = call(profile, COLLECT, chromium)?;
-    let changes = {
+    let mut current = values(entries);
+    let round = |current: &Values| {
         let mut sync = sync.lock().map_err(|_| BROKEN)?;
-        sync.as_mut().map_err(|e| e.clone())?.passwords(now(), &values(entries))?
+        sync.as_mut().map_err(|e| e.clone())?.passwords(now(), current)
     };
-    let changes: Vec<Change> = changes.into_iter().filter(|c| syncable(c.key.split('\n').next())).collect();
+    let changes: Vec<Change> = round(&current)?.into_iter().filter(|c| syncable(c.key.split('\n').next())).collect();
     if changes.is_empty() {
         return Ok(Done::default());
     }
-    call(profile, &format!("{APPLY}({})", json!(changes)), chromium)
+    let applied: Applied = call(profile, &format!("{APPLY}({})", json!(changes)), chromium)?;
+    // Hasilnya dicatat sekarang. Kalau tidak, penghapusan atau perubahan oleh
+    // pengguna sebelum sinkronisasi berikutnya dikira belum pernah diterapkan.
+    for Change { key, value } in changes.into_iter().filter(|c| !applied.failed.contains(&c.key)) {
+        match value {
+            Some(value) => current.insert(key, value),
+            None => current.remove(&key),
+        };
+    }
+    round(&current)?;
+    let Applied { added, changed, removed, failed } = applied;
+    Ok(Done { added, changed, removed, failed: failed.len() })
 }
 
 /// Hanya situs web biasa: alamat asal saja, seperti yang dibuat Chromium saat
@@ -158,6 +180,78 @@ fn call<T: DeserializeOwned>(profile: &str, script: &str, chromium: &dyn Prefere
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pengelola Sandi tiruan: alamat dan nama pengguna ke kata sandi.
+    #[derive(Default)]
+    struct Browser(Mutex<BTreeMap<String, String>>);
+
+    impl Preferences for Browser {
+        fn read(&self, _: &str, _: &[&str]) -> Result<Vec<(String, Value)>, String> {
+            Ok(Vec::new())
+        }
+        fn write(&self, _: &str, _: &str, _: &Value) -> Result<(), String> {
+            Ok(())
+        }
+        fn run_in_page(&self, _: &str, _: &str, script: &str, _: Duration) -> Result<Value, String> {
+            let mut all = self.0.lock().unwrap();
+            let reply = if script == COLLECT {
+                json!(all.iter().map(|(key, password)| {
+                    let (site, username) = key.split_once('\n').unwrap();
+                    json!({ "sites": [site], "username": username, "password": password, "note": "" })
+                }).collect::<Vec<_>>())
+            } else {
+                let changes = script.strip_prefix(APPLY).unwrap().trim_matches(['(', ')']);
+                let changes: Vec<Value> = serde_json::from_str(changes).unwrap();
+                for change in &changes {
+                    let key = change["key"].as_str().unwrap().to_string();
+                    match change["value"]["password"].as_str() {
+                        Some(password) => all.insert(key, password.into()),
+                        None => all.remove(&key),
+                    };
+                }
+                json!({ "added": changes.len(), "changed": 0, "removed": 0, "failed": [] })
+            };
+            Ok(json!({ "result": { "value": reply.to_string() } }))
+        }
+    }
+
+    struct Plain;
+    impl browser_sync::Vault for Plain {
+        fn protect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(p.into())
+        }
+        fn unprotect(&self, p: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(p.into())
+        }
+    }
+
+    #[test]
+    fn edits_right_after_the_first_sync_are_kept() {
+        let base = std::env::temp_dir().join(format!("broswer-sandi-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let cloud = base.join("cloud");
+        std::fs::create_dir_all(&cloud).unwrap();
+        let open = |name: &str| {
+            let mut sync = browser_sync::Sync::open(base.join(name), Box::new(Plain)).unwrap();
+            sync.enable(cloud.clone(), "kata sandi panjang".into(), name.into()).unwrap();
+            SyncState::new(Ok(sync))
+        };
+        let (a, b) = ((open("a"), Browser::default()), (open("b"), Browser::default()));
+        let round = |(sync, browser): &(SyncState, Browser)| {
+            thread::sleep(Duration::from_millis(2)); // jam sinkronisasi dalam milidetik
+            run("Default", sync, browser).unwrap()
+        };
+        let (one, two) = ("https://satu.test/\nsaya".to_string(), "https://dua.test/\n".to_string());
+        a.1.0.lock().unwrap().extend([(one.clone(), "lama".into()), (two.clone(), "x".into())]);
+        round(&a);
+        assert_eq!(round(&b).added, 2);
+        b.1.0.lock().unwrap().insert(one.clone(), "baru".into());
+        b.1.0.lock().unwrap().remove(&two);
+        assert_eq!(round(&b), Done::default());
+        round(&a);
+        assert_eq!(*a.1.0.lock().unwrap(), BTreeMap::from([(one, "baru".to_string())]));
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn only_plain_web_logins_are_synced() {
