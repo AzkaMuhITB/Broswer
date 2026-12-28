@@ -84,6 +84,26 @@ Pembanding yang adil adalah baris kedua: RAM turun sendiri saat browser didiamka
 
 Jebakan binding `cef`: `on_before_resource_load` bawaannya CANCEL. Setiap `ResourceRequestHandler` harus menimpanya dengan `ReturnValue::CONTINUE`.
 
+## Dibanding Chrome setelah didiamkan (28 Desember 2026)
+
+[Run 52236121194](https://github.com/AzkaMuhITB/Broswer/actions/runs/52236121194), `tests/banding/banding.py`: tiga ulangan di mesin CI terpisah (RAM 16 GB), semua browser bergantian di mesin yang sama, nilai bawaan, didiamkan 8 menit. Angka median USS.
+
+| | Broswer | Chrome 159 bawaan | Chrome 159, Memory Saver paling agresif |
+|---|---|---|---|
+| 20 tab, baru dibuka | 1.162 MB | 1.226 MB | 1.220 MB |
+| 20 tab, didiamkan | 196 MB | 303 MB | 292 MB |
+| 50 tab, baru dibuka | 2.385 MB | 2.394 MB | 2.392 MB |
+| 50 tab, didiamkan | 243 MB | 583 MB | 592 MB |
+| CPU selama diam, 20 / 50 tab | 2,4 / 4,1 detik | 3,6 / 5,7 detik | 3,9 / 6,0 detik |
+| CPU menit terakhir, 20 / 50 tab | 0,30 / 0,25 detik | 0,03 / 0,30 detik | 0,09 / 0,09 detik |
+
+Batas pembacaannya:
+
+- USS turun di semua browser saat didiamkan karena Windows memindahkan memori keluar dari RAM. Memori yang benar-benar dipesan (commit) 50 tab: Broswer 482 MB, Chrome sekitar 2.430 MB.
+- Memory Saver Chrome belum melepas tab dalam 8 menit, jadi untuk waktu diam berjam-jam selisihnya bisa jauh lebih kecil.
+- Tab yang dilepas harus dimuat ulang saat dibuka. Halamannya halaman uji lokal, bukan situs sungguhan.
+- CPU bukan pengukuran baterai. Pada menit terakhir Broswer lebih boros dari Chrome hemat karena manajer memori bangun tiap menit; setelah run ini jaraknya dibuat 5 menit bila tidak ada tab yang menunggu.
+
 ## Sinkronisasi lokal bawaan Chromium: tidak dipakai
 
 Secara teknis berfungsi di Chromium 158: bookmark, kata sandi situs, dan satu setelan berpindah antar profil ([run 52229829157](https://github.com/AzkaMuhITB/Broswer/actions/runs/52229829157)). Namun fitur ini [dihapus mulai Chromium 161](https://github.com/chromium/chromium/blob/main/components/policy/resources/templates/policy_definitions/Miscellaneous/RoamingProfileSupportEnabled.yaml). Memakainya berarti nanti harus memilih antara sinkronisasi dan pembaruan keamanan. Isinya, termasuk kata sandi, juga hanya dienkripsi dengan kunci di berkas yang sama.

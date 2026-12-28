@@ -1,6 +1,6 @@
 //! Kebijakan pelepasan tab. Hanya keputusan; pelaksanaannya lewat browser.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const MINUTE: u64 = 60_000;
 
@@ -38,11 +38,20 @@ impl Policy {
     }
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Decision {
+    /// Tab yang dilepas sekarang.
+    pub discard: Vec<i64>,
+    /// Menit sampai pemeriksaan berikutnya. Jarang bila tidak ada yang
+    /// menunggu giliran, supaya CPU dan baterai tidak terpakai percuma.
+    pub next_minutes: u32,
+}
+
 /// Tab yang dilepas, dari yang paling lama tidak dilihat.
 ///
 /// `free_ram` adalah bagian RAM komputer yang tersedia, 0 sampai 1. Di bawah
 /// 15% kebijakan menjadi lebih ketat.
-pub fn to_discard(tabs: &[Tab], free_ram: f64, policy: &Policy) -> Vec<i64> {
+pub fn to_discard(tabs: &[Tab], free_ram: f64, policy: &Policy) -> Decision {
     let tight = free_ram < 0.15;
     let keep = if tight { policy.keep.min(1) } else { policy.keep };
     let idle = if tight { policy.idle_ms.min(MINUTE / 2) } else { policy.idle_ms };
@@ -53,7 +62,9 @@ pub fn to_discard(tabs: &[Tab], free_ram: f64, policy: &Policy) -> Vec<i64> {
         .collect();
     live.sort_by_key(|t| std::cmp::Reverse(t.idle_ms));
     live.truncate(live.len().saturating_sub(keep));
-    live.iter().filter(|t| t.idle_ms >= idle).map(|t| t.id).collect()
+    let discard: Vec<_> = live.iter().filter(|t| t.idle_ms >= idle).map(|t| t.id).collect();
+    let next_minutes = if discard.len() < live.len() { 1 } else { 5 };
+    Decision { discard, next_minutes }
 }
 
 #[cfg(test)]
@@ -78,10 +89,19 @@ mod tests {
     fn oldest_idle_tabs_go_first_and_recent_ones_stay() {
         let policy = Policy { keep: 2, idle_ms: 5 * MINUTE, sites: vec![] };
         let tabs = [tab(1, 6), tab(2, 90), tab(3, 1), tab(4, 7), tab(5, 30)];
-        assert_eq!(to_discard(&tabs, 0.5, &policy), [2, 5, 4]);
+        assert_eq!(to_discard(&tabs, 0.5, &policy).discard, [2, 5, 4]);
         let recent = [tab(1, 1), tab(2, 2), tab(3, 3), tab(4, 4)];
-        assert!(to_discard(&recent, 0.5, &policy).is_empty());
-        assert_eq!(to_discard(&recent, 0.1, &policy), [4, 3, 2]);
+        assert!(to_discard(&recent, 0.5, &policy).discard.is_empty());
+        assert_eq!(to_discard(&recent, 0.1, &policy).discard, [4, 3, 2]);
+    }
+
+    #[test]
+    fn checks_are_rare_when_nothing_is_waiting() {
+        let policy = Policy { keep: 1, idle_ms: 5 * MINUTE, sites: vec![] };
+        let next = |tabs: &[Tab]| to_discard(tabs, 0.5, &policy).next_minutes;
+        assert_eq!(next(&[tab(1, 2), tab(2, 3)]), 1); // tab 2 menunggu 5 menit
+        assert_eq!(next(&[tab(1, 2), tab(2, 9)]), 5); // tab 2 dilepas sekarang
+        assert_eq!(next(&[tab(1, 2)]), 5);
     }
 
     #[test]
@@ -100,9 +120,9 @@ mod tests {
         for set in guard {
             let mut t = tab(1, 999);
             set(&mut t);
-            assert!(to_discard(&[t], 0.01, &policy).is_empty());
+            assert!(to_discard(&[t], 0.01, &policy).discard.is_empty());
         }
         let similar = Tab { host: "palsumeet.test".into(), ..tab(1, 1) };
-        assert_eq!(to_discard(&[similar], 0.01, &policy), [1]);
+        assert_eq!(to_discard(&[similar], 0.01, &policy).discard, [1]);
     }
 }

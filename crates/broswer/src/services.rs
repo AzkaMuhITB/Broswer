@@ -122,7 +122,7 @@ fn answer(
                 return Err("manajer memori tidak aktif".into());
             }
             let policy = policy.clone().unwrap_or_else(|| settings.values.policy());
-            return Ok(json!({ "discard": to_discard(&input.tabs, input.free_ram, &policy) }));
+            return Ok(json!(to_discard(&input.tabs, input.free_ram, &policy)));
         }
         "settings/get" => return Ok(json!(settings.values)),
         "settings/set" => {
@@ -210,9 +210,9 @@ mod tests {
         let call = |path: &str, body: &str| handler(path, body.as_bytes());
         let tabs = r#"{"free_ram":0.5,"tabs":[{"id":7,"active":false,"pinned":false,"audible":false,
             "discarded":false,"dirty":false,"web":true,"host":"a.test","idleMs":600000}]}"#;
-        assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[]}"#);
+        assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[],"next_minutes":5}"#);
         call("settings/set", r#"{"keep_tabs":0,"idle_minutes":5}"#).unwrap();
-        assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[7]}"#);
+        assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[7],"next_minutes":5}"#);
         call("settings/set", r#"{"memory":false}"#).unwrap();
         assert!(call("memory/decide", tabs).is_err());
         assert!(call("lain", "{}").is_err());

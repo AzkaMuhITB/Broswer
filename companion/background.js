@@ -119,7 +119,7 @@ async function trimMemory() {
     chrome.storage.session.get(null),
     chrome.system.memory.getInfo(),
   ]);
-  const { discard } = await call("memory/decide", {
+  const { discard, next_minutes } = await call("memory/decide", {
     free_ram: memory.availableCapacity / memory.capacity,
     tabs: tabs.map((t) => ({
       id: t.id,
@@ -133,6 +133,7 @@ async function trimMemory() {
       idleMs: Math.max(0, Math.round(Date.now() - (t.lastAccessed ?? Date.now()))),
     })),
   });
+  await chrome.alarms.create("memory", { delayInMinutes: next_minutes, periodInMinutes: 5 });
   for (const id of discard) {
     // Keadaan bisa berubah sejak keputusan dibuat.
     const tab = await chrome.tabs.get(id).catch(() => null);
