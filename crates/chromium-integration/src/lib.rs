@@ -14,6 +14,9 @@ pub use bridge::Handler;
 pub use prefs::{read_profile_prefs, write_profile_pref};
 use cef::{args::Args, *};
 
+/// Ikon di packaging/lincah.rc.
+const ICON_ID: i32 = 32512;
+
 /// Tipe yang dibutuhkan titik masuk Windows.
 #[cfg(target_os = "windows")]
 pub mod cef_entry {
@@ -101,6 +104,7 @@ pub unsafe fn run(
         log_file: log.to_string_lossy().as_ref().into(),
         log_severity: LogSeverity::WARNING,
         persist_session_cookies: 1,
+        chrome_app_icon_id: ICON_ID,
         ..Default::default()
     };
 

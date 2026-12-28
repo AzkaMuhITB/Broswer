@@ -8,6 +8,7 @@
   "permissions": ["alarms", "bookmarks", "management", "readingList", "scripting", "storage", "system.memory", "tabs"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_title": "Pengaturan Lincah" },
+  "icons": { "32": "ikon32.png", "128": "ikon128.png" },
+  "action": { "default_icon": { "32": "ikon32.png" }, "default_title": "Pengaturan Lincah" },
   "options_page": "sync.html"
 }

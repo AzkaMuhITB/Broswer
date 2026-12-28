@@ -82,6 +82,46 @@ def prefs(b, values=None):
     return b.js(t, script)
 
 
+@gate("identitas")
+def check_identity(ev, app):
+    """Task Manager memakai FileDescription dan ikon dari berkas program."""
+    import win32api, win32con, win32gui
+    profile = new_profile()
+    b = Browser(app, profile)
+    try:
+        time.sleep(3)
+        ev["proses"] = sorted({(p.name(), win32api.GetFileVersionInfo(p.exe(), "\\StringFileInfo\\040904b0\\FileDescription"))
+                               for p in b.tree()})
+        ev["jumlah_proses"] = len(b.tree())
+        pids, found = {p.pid for p in b.tree()}, []
+        def visit(h, _):
+            import win32process
+            if win32gui.IsWindowVisible(h) and win32process.GetWindowThreadProcessId(h)[1] in pids and win32gui.GetWindowText(h):
+                found.append((win32gui.GetWindowText(h), win32gui.SendMessage(h, win32con.WM_GETICON, win32con.ICON_BIG, 0)))
+        win32gui.EnumWindows(visit, None)
+        ev["jendela"] = [t for t, _ in found]
+        ev["warna_ikon_jendela"] = [icon_color(i) for _, i in found if i]
+        large, small = win32gui.ExtractIconEx(str(app), 0)
+        ev["warna_ikon_berkas"] = icon_color(large[0])
+        orange = lambda c: c[0] > 200 and 60 < c[1] < 170 and c[2] < 80
+        return (ev["proses"] == [("lincah.exe", "Lincah")] and orange(ev["warna_ikon_berkas"])
+                and bool(ev["warna_ikon_jendela"]) and all(map(orange, ev["warna_ikon_jendela"])))
+    finally:
+        close(b, profile, "identitas")
+
+
+def icon_color(icon):
+    """Warna di sisi kiri tengah: jingga pada ikon Lincah."""
+    import win32gui, win32ui
+    screen = win32ui.CreateDCFromHandle(win32gui.GetDC(0))
+    dc, bitmap = screen.CreateCompatibleDC(), win32ui.CreateBitmap()
+    bitmap.CreateCompatibleBitmap(screen, 32, 32)
+    dc.SelectObject(bitmap)
+    win32gui.DrawIconEx(dc.GetSafeHdc(), 0, 0, icon, 32, 32, 0, 0, 3)
+    c = dc.GetPixel(5, 16)
+    return [c & 255, c >> 8 & 255, c >> 16 & 255]
+
+
 def enable(b, folder, name, passphrase):
     t = companion(b)
     b.js(t, f"""(() => {{ const s = (i, v) => document.getElementById(i).value = v;
@@ -202,6 +242,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     serve()
     app = a.app.resolve()
+    check_identity(app)
     check_bridge(app)
     check_sync(app)
     check_discard(app, a.chrome if a.chrome and a.chrome.exists() else None)
