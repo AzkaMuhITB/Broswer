@@ -1,4 +1,4 @@
-# Menjalankan satu gate dengan paket yang sudah jadi, tanpa build, saat mendiagnosis.
+# Menjalankan satu gate dengan paket yang sudah jadi, tanpa build, untuk mendiagnosis.
 name: Satu gate
 on:
   push:
