@@ -578,7 +578,8 @@ def check_passwords(ev, app):
         return False
     windows_password = "UjiBroswer12345"
     import win32security
-    subprocess.run(["net", "user", os.environ["USERNAME"], windows_password], check=True, capture_output=True)
+    # /active:yes juga membuka akun mesin uji yang sedang terkunci (galat 1909).
+    subprocess.run(["net", "user", os.environ["USERNAME"], windows_password, "/active:yes"], check=True, capture_output=True)
     # Penggantian paksa merusak kunci DPAPI lama. Login sekali membuat Windows memakai kunci baru.
     win32security.LogonUser(os.environ["USERNAME"], ".", windows_password, 2, 0).Close()
     cloud, a, b_dir = new_profile(), new_profile(), new_profile()
