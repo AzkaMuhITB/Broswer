@@ -1,0 +1,64 @@
+name: Gate 2A
+on:
+  push:
+    branches: [fase-2a]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gate2a-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      CEF_PATH: ${{ github.workspace }}\.cef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cef
+            ~/.cargo/registry
+            target
+          key: cef158-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build
+        shell: pwsh
+        run: |
+          rustc -V
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
+          cargo clippy --locked --release --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --locked --release -p lincah --lib
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Kemas
+        shell: pwsh
+        run: |
+          $lib = Get-ChildItem .cef -Recurse -Filter libcef.dll | Select-Object -First 1
+          Get-ChildItem $lib.Directory | Select-Object Name, Length | Format-Table -AutoSize
+          ./packaging/package.ps1 -CefDir $lib.Directory.FullName
+          "CEF_DIR=$($lib.Directory.FullName)" >> $env:GITHUB_ENV
+      - name: Uji unit
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:CEF_DIR;$env:PATH"
+          cargo test --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lincah-windows-x64
+          path: dist/Lincah
+      - name: Gate
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: |
+          pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
+          python tests/gate2a/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hasil-gate
+          path: results

@@ -1,0 +1,17 @@
+[package]
+name = "lincah"
+description = "Aplikasi uji Fase 2A: shell Rust di atas Chromium (CEF, Chrome style)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Di Windows, sandbox CEF mengharuskan kode aplikasi berupa DLL yang dimuat
+# bootstrap.exe resmi CEF (disalin menjadi lincah.exe saat pengemasan).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+typecheck = ["chromium-integration/typecheck"]
+
+[dependencies]
+chromium-integration = { path = "../chromium-integration" }

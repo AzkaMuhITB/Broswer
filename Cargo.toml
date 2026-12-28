@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/chromium-integration", "crates/lincah"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Versi dikunci: binding dan biner CEF harus persis cocok.
+cef = { version = "=158.1.1", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

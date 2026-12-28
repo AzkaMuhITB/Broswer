@@ -1,0 +1,100 @@
+//! Jembatan ke Chromium lewat CEF.
+//!
+//! Jendela dibuat dengan *Chrome style*, sehingga tab strip, omnibox, toolbar
+//! ekstensi, unduhan, riwayat, dan DevTools adalah UI Chromium asli. *Alloy
+//! style* tidak dipakai karena tidak mendukung API ekstensi.
+
+mod browser;
+mod prefs;
+
+use std::path::PathBuf;
+
+use cef::{args::Args, *};
+
+/// Tipe yang dibutuhkan titik masuk Windows.
+#[cfg(target_os = "windows")]
+pub mod cef_entry {
+    pub use cef::{MainArgs, args::Args, sys::HINSTANCE};
+}
+
+/// Konfigurasi yang ditentukan aplikasi, tanpa tipe CEF.
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// Folder data pengguna. Harus khusus aplikasi ini.
+    pub user_data_dir: PathBuf,
+    /// Halaman yang dibuka bila tidak ada `--url`.
+    pub start_url: String,
+    /// Melepas tab lama dari RAM lewat Memory Saver bawaan Chromium.
+    pub memory_saver: bool,
+}
+
+/// Menjalankan proses ini: proses anak Chromium atau proses browser.
+///
+/// `make_config` hanya dipanggil di proses browser; argumennya adalah
+/// pembaca nilai switch baris perintah.
+///
+/// # Safety
+/// `sandbox_info` harus pointer yang diberikan bootstrap CEF, dan `args`
+/// harus berasal dari titik masuk proses ini.
+pub unsafe fn run(
+    args: &Args,
+    sandbox_info: *mut u8,
+    make_config: impl FnOnce(&dyn Fn(&str) -> Option<String>) -> Result<Config, String>,
+) -> i32 {
+    // Wajib sebelum panggilan CEF lain: menetapkan versi API.
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+
+    let exit_code = execute_process(Some(args.as_main_args()), None::<&mut App>, sandbox_info);
+    if exit_code >= 0 {
+        return exit_code; // proses anak (renderer, GPU, utility) selesai
+    }
+
+    let Some(command_line) = args.as_cmd_line() else {
+        eprintln!("baris perintah tidak dapat dibaca");
+        return 1;
+    };
+    let config = match make_config(&|name| switch_value(&command_line, name)) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("konfigurasi gagal: {error}");
+            return 1;
+        }
+    };
+
+    let root = config.user_data_dir.to_string_lossy().into_owned();
+    let profile = config.user_data_dir.join("Default");
+    let log = config.user_data_dir.join("lincah.log");
+    let settings = Settings {
+        no_sandbox: i32::from(!cfg!(feature = "sandbox")),
+        root_cache_path: root.as_str().into(),
+        cache_path: profile.to_string_lossy().as_ref().into(),
+        log_file: log.to_string_lossy().as_ref().into(),
+        log_severity: LogSeverity::WARNING,
+        persist_session_cookies: 1,
+        ..Default::default()
+    };
+
+    let mut app = browser::new_app(config);
+    if initialize(
+        Some(args.as_main_args()),
+        Some(&settings),
+        Some(&mut app),
+        sandbox_info,
+    ) != 1
+    {
+        // Termasuk kasus normal: instance lain sudah memakai profil ini dan
+        // telah menerima permintaan membuka jendela baru.
+        return get_exit_code();
+    }
+
+    run_message_loop();
+    shutdown();
+    0
+}
+
+/// `Some("")` untuk switch tanpa nilai, `None` bila tidak ada.
+fn switch_value(command_line: &CommandLine, name: &str) -> Option<String> {
+    let name = CefString::from(name);
+    (command_line.has_switch(Some(&name)) == 1)
+        .then(|| CefString::from(&command_line.switch_value(Some(&name))).to_string())
+}
