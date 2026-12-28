@@ -62,7 +62,8 @@ async function show() {
   $("sites").value = settings.keep_sites.join("\n");
   const { status, suggestions } = await call("sync/status");
   const { syncError } = await chrome.storage.session.get("syncError");
-  $("error").textContent = syncError ?? "";
+  // Tidak dikosongkan di sini: pemuatan awal bisa selesai setelah galat dari tombol muncul.
+  if (syncError) $("error").textContent = syncError;
   $("setup").hidden = status.enabled;
   $("active").hidden = !status.enabled;
   $("suggestions").replaceChildren(...suggestions.map((s) => new Option(s, s)));
