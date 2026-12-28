@@ -94,20 +94,22 @@ Jebakan binding `cef`: `on_before_resource_load` bawaannya CANCEL. Setiap `Resou
 
 ## Dibanding Chrome setelah didiamkan (28 Desember 2026)
 
-[Run 52236121194](https://github.com/AzkaMuhITB/Broswer/actions/runs/52236121194), `tests/banding/banding.py`: tiga ulangan di mesin CI terpisah (RAM 16 GB), semua browser bergantian di mesin yang sama, nilai bawaan, didiamkan 8 menit. Angka median USS.
+[Run 52250441003](https://github.com/AzkaMuhITB/Broswer/actions/runs/52250441003), `tests/banding/banding.py`: tiga ulangan di mesin CI terpisah (RAM 16 GB), semua browser bergantian di mesin yang sama, didiamkan 8 menit. Mesin Broswer Chromium 160 beta. Angka median USS.
 
-| | Broswer | Chrome 159 bawaan | Chrome 159, Memory Saver paling agresif |
-|---|---|---|---|
-| 20 tab, baru dibuka | 1.162 MB | 1.226 MB | 1.220 MB |
-| 20 tab, didiamkan | 196 MB | 303 MB | 292 MB |
-| 50 tab, baru dibuka | 2.385 MB | 2.394 MB | 2.392 MB |
-| 50 tab, didiamkan | 243 MB | 583 MB | 592 MB |
-| CPU selama diam, 20 / 50 tab | 2,4 / 4,1 detik | 3,6 / 5,7 detik | 3,9 / 6,0 detik |
-| CPU menit terakhir, 20 / 50 tab | 0,30 / 0,25 detik | 0,03 / 0,30 detik | 0,09 / 0,09 detik |
+| | Broswer bawaan | Broswer Hemat maksimal | Chrome 159 bawaan | Chrome 159, Memory Saver paling agresif |
+|---|---|---|---|---|
+| 5 tab, baru dibuka | 379 MB | 371 MB | 471 MB | 474 MB |
+| 5 tab, didiamkan | 130 MB | 105 MB | 143 MB | 152 MB |
+| 20 tab, baru dibuka | 1.015 MB | 1.002 MB | 1.217 MB | 1.197 MB |
+| 20 tab, didiamkan | 159 MB | 120 MB | 289 MB | 308 MB |
+| 50 tab, baru dibuka | 2.161 MB | 2.147 MB | 2.395 MB | 2.396 MB |
+| 50 tab, didiamkan | 177 MB | 147 MB | 576 MB | 616 MB |
+| CPU selama diam, 5 / 20 / 50 tab | 2,5 / 2,5 / 3,2 detik | 1,9 / 2,1 / 2,6 detik | 2,9 / 4,1 / 5,8 detik | 2,8 / 4,1 / 5,6 detik |
+| CPU menit terakhir, 5 / 20 / 50 tab | 0,20 / 0,08 / 0,11 detik | 0,17 / 0,16 / 0,17 detik | 0,12 / 0,06 / 0,09 detik | 0,05 / 0,06 / 0,08 detik |
 
 Batas pembacaannya:
 
-- USS turun di semua browser saat didiamkan karena Windows memindahkan memori keluar dari RAM. Memori yang benar-benar dipesan (commit) 50 tab: Broswer 482 MB, Chrome sekitar 2.430 MB.
+- USS turun di semua browser saat didiamkan karena Windows memindahkan memori keluar dari RAM. Memori yang benar-benar dipesan (commit) 50 tab: Broswer 425 MB, Hemat maksimal 282 MB, Chrome sekitar 2.440 MB.
 - Memory Saver Chrome belum melepas tab dalam 8 menit, jadi untuk waktu diam berjam-jam selisihnya bisa jauh lebih kecil.
 - Tab yang dilepas harus dimuat ulang saat dibuka. Halamannya halaman uji lokal, bukan situs sungguhan.
 - CPU bukan pengukuran baterai. Pada menit terakhir Broswer lebih boros dari Chrome hemat karena manajer memori bangun tiap menit; setelah run ini jaraknya dibuat 5 menit bila tidak ada tab yang menunggu.
