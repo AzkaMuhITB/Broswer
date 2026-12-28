@@ -97,7 +97,9 @@ def check_identity(ev, app):
         def visit(h, _):
             import win32process
             if win32gui.IsWindowVisible(h) and win32process.GetWindowThreadProcessId(h)[1] in pids and win32gui.GetWindowText(h):
-                found.append((win32gui.GetWindowText(h), win32gui.SendMessage(h, win32con.WM_GETICON, win32con.ICON_BIG, 0)))
+                # Seperti taskbar: ikon jendela, lalu ikon kelasnya.
+                icon = win32gui.SendMessage(h, win32con.WM_GETICON, win32con.ICON_BIG, 0) or win32api.GetClassLong(h, win32con.GCL_HICON)
+                found.append((win32gui.GetWindowText(h), icon))
         win32gui.EnumWindows(visit, None)
         ev["jendela"] = [t for t, _ in found]
         ev["warna_ikon_jendela"] = [icon_color(i) for _, i in found if i]

@@ -85,7 +85,7 @@ jobs:
   # Tiap ulangan membandingkan semua browser di mesin yang sama.
   banding:
     needs: windows
-    if: ${{ !contains(github.event.head_commit.message, '[tanpa-ram]') }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[tanpa-ram]') }}
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
