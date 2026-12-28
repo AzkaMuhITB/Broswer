@@ -1,6 +1,22 @@
+/**
+ * Tepat setelah pembaruan, service worker lama masih terdaftar sesaat. Pesan
+ * yang dikirim saat itu membuatnya macet sampai browser dibuka ulang.
+ */
+async function workerReady() {
+  const current = chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker);
+  for (;;) {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (registration?.active?.scriptURL === current) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+}
+const ready = workerReady();
+
 async function call(path, body) {
-  const late = new Promise((_, fail) => setTimeout(() => fail(new Error(`Broswer tidak menjawab (${path})`)), 20000));
-  const { result, error } = await Promise.race([chrome.runtime.sendMessage({ call: path, body }), late]);
+  const late = new Promise((_, fail) =>
+    setTimeout(() => fail(new Error("Broswer tidak menjawab. Tutup dan buka lagi Broswer, lalu coba lagi")), 15000));
+  const answer = ready.then(() => chrome.runtime.sendMessage({ call: path, body }));
+  const { result, error } = await Promise.race([answer, late]);
   if (error) throw new Error(`${error} (${path})`);
   return result;
 }

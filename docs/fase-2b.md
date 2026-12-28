@@ -93,7 +93,7 @@ CEF hanya memanggil handler jembatan untuk profil yang punya context dengan hand
 
 ## Service worker lama setelah pembaruan
 
-Chromium menyimpan service worker ekstensi per alamat. Pada profil yang pernah memakai versi lama, `background.js` yang lama tetap berjalan walau berkas dan nomor versinya sudah baru, sehingga impor, mode Lite, dan perbaikan manajer memori tidak pernah aktif. `packaging/package.ps1` sekarang menamai berkasnya menurut isinya (`background-<hash>.js`). Dijaga oleh gate `pembaruan`.
+Chromium menyimpan service worker ekstensi per alamat. Pada profil yang pernah memakai versi lama, `background.js` yang lama tetap berjalan walau berkas dan nomor versinya sudah baru, sehingga impor, mode Lite, dan perbaikan manajer memori tidak pernah aktif. `packaging/package.ps1` sekarang menamai berkasnya menurut isinya (`background-<hash>.js`). Service worker baru juga memanggil `skipWaiting()`; tanpa itu ia antre selama halaman pengaturan terbuka, dan semua pesan macet sampai browser dibuka ulang. Dijaga oleh gate `pembaruan`.
 
 ## Impor dari Chrome
 

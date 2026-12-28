@@ -1,6 +1,9 @@
 import { call } from "./bridge.js";
 import { applyLite, liteScripts, videoScripts } from "./lite.js";
 
+// Tanpa ini, versi baru menunggu selama halaman pengaturan terbuka di versi lama.
+self.addEventListener("install", () => self.skipWaiting());
+
 const ROOTS = { "bookmarks-bar": "bar", other: "other", mobile: "mobile" };
 const ROOT_IDS = { 1: "bar", 2: "other", 3: "mobile" }; // Chromium tanpa `folderType`
 const READ = "read:";
