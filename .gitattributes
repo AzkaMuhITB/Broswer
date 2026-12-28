@@ -1,0 +1,2 @@
+crates/broswer/tests/*.txt -text
+packaging/kunci-publik.txt -text

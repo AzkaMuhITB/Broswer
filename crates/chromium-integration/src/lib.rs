@@ -6,12 +6,14 @@
 
 mod bridge;
 mod browser;
+mod download;
 mod prefs;
 mod profiles;
 
-use std::{io::Write, path::PathBuf};
+use std::{io::Write, path::PathBuf, sync::Arc};
 
 pub use bridge::Handler;
+pub use download::download;
 pub use prefs::{read_profile_prefs, write_profile_pref};
 use cef::{args::Args, *};
 
@@ -41,6 +43,8 @@ pub struct Config {
     pub fewer_processes: bool,
     /// Folder ekstensi pendamping dan kode yang menjawabnya.
     pub companion: Option<(PathBuf, Handler)>,
+    /// Dipanggil sekali setelah jendela pertama dibuat.
+    pub started: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,7 +74,7 @@ impl Config {
 /// Menjalankan proses ini: proses anak Chromium atau proses browser.
 ///
 /// `make_config` hanya dipanggil di proses browser; argumennya adalah
-/// pembaca nilai switch baris perintah.
+/// pembaca nilai switch baris perintah. `None` berarti selesai tanpa membuka browser.
 ///
 /// # Safety
 /// `sandbox_info` harus pointer yang diberikan bootstrap CEF, dan `args`
@@ -78,7 +82,7 @@ impl Config {
 pub unsafe fn run(
     args: &Args,
     sandbox_info: *mut u8,
-    make_config: impl FnOnce(&dyn Fn(&str) -> Option<String>) -> Result<Config, String>,
+    make_config: impl FnOnce(&dyn Fn(&str) -> Option<String>) -> Result<Option<Config>, String>,
 ) -> i32 {
     // Wajib sebelum panggilan CEF lain: menetapkan versi API.
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
@@ -93,7 +97,8 @@ pub unsafe fn run(
         return 1;
     };
     let config = match make_config(&|name| switch_value(&command_line, name)) {
-        Ok(config) => config,
+        Ok(Some(config)) => config,
+        Ok(None) => return 0,
         Err(error) => {
             show_failure(&error);
             return 1;

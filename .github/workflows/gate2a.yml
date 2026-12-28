@@ -27,6 +27,13 @@ jobs:
           key: cef158-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cef158-${{ runner.os }}-
       - uses: ilammy/msvc-dev-cmd@v1
+      # Kunci pembaruan hanya ada di GitHub Secrets. Tanpa itu dipakai kunci
+      # sekali pakai: paketnya bisa diuji, tetapi tidak bisa dirilis.
+      - name: Kunci pembaruan
+        shell: pwsh
+        env:
+          PEMBARUAN_KUNCI: ${{ secrets.PEMBARUAN_KUNCI }}
+        run: ./packaging/kunci.ps1
       - name: Build
         shell: pwsh
         run: |
@@ -50,7 +57,7 @@ jobs:
         run: |
           $lib = Get-ChildItem .cef -Recurse -Filter libcef.dll | Select-Object -First 1
           Get-ChildItem $lib.Directory | Select-Object Name, Length | Format-Table -AutoSize
-          ./packaging/package.ps1
+          ./packaging/package.ps1 -Build ${{ github.run_number }}
           Get-Content packaging/mesin.json
           "CEF_DIR=$($lib.Directory.FullName)" >> $env:GITHUB_ENV
       - name: Uji unit
@@ -77,12 +84,44 @@ jobs:
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
+          PEMBARUAN_KUNCI: ${{ secrets.PEMBARUAN_KUNCI || env.PEMBARUAN_KUNCI_SEMENTARA }}
         run: python tests/gate2b/gate.py --app dist/Broswer/broswer.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+      - name: Tanda tangani
+        if: ${{ contains(github.event.head_commit.message, '[rilis]') }}
+        shell: pwsh
+        env:
+          PEMBARUAN_KUNCI: ${{ secrets.PEMBARUAN_KUNCI }}
+        run: ./packaging/rilis.ps1 -App dist/Broswer -Out rilis
+      - uses: actions/upload-artifact@v4
+        if: ${{ contains(github.event.head_commit.message, '[rilis]') }}
+        with:
+          name: rilis
+          path: rilis
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hasil-gate
           path: results
+  # Semua laptop memasang ini otomatis, jadi hanya setelah semua gate lulus.
+  rilis:
+    needs: windows
+    if: ${{ contains(github.event.head_commit.message, '[rilis]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rilis
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip=$(ls Broswer-*.zip)
+          version=${zip#Broswer-}
+          version=${version%.zip}
+          gh release create "v$version" "$zip" pembaruan.txt --target "$GITHUB_SHA" --title "Broswer $version" \
+            --notes "Ekstrak zip ke folder baru, lalu buka broswer.exe. Setelah itu Broswer memperbarui diri sendiri."
   # Tiap ulangan membandingkan semua browser di mesin yang sama.
   banding:
     needs: windows

@@ -3,13 +3,18 @@
 mod import;
 pub mod services;
 mod settings;
+mod update;
 mod vault;
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use chromium_integration::{Config, Savers};
 use services::{FIRST_PROFILE, Preferences};
 use settings::Settings;
+use update::{Start, Updater};
 
 const PRODUCT_DIR: &str = "Broswer";
 const START_URL: &str = "chrome://newtab/";
@@ -60,8 +65,24 @@ fn last_profile(user_data_dir: &Path) -> String {
 }
 
 /// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`,
-/// `--max-saving`, dan `--memory-manager=<tab hidup>,<detik menganggur>` untuk pengujian.
-pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String> {
+/// `--max-saving`, serta `--memory-manager=<tab hidup>,<detik menganggur>` dan
+/// `--update-url=<alamat>` untuk pengujian. `None` berarti versi baru baru saja
+/// dipasang dan dijalankan sebagai proses lain.
+pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Option<Config>, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("lokasi program: {e}"))?;
+    let app = exe.parent().filter(|dir| dir.join("companion").join("manifest.json").is_file());
+    let mut problems = Vec::new();
+    let mut in_use = None;
+    match app.map(update::prepare).transpose() {
+        Ok(Some(Start::Relaunch)) => {
+            let args = std::env::args_os().skip(1);
+            std::process::Command::new(&exe).args(args).spawn().map_err(|e| format!("{}: {e}", exe.display()))?;
+            return Ok(None);
+        }
+        Ok(Some(Start::Normal(lock))) => in_use = Some(lock),
+        Ok(None) => {}
+        Err(error) => problems.push(error), // tetap bisa dipakai, hanya tidak bisa diperbarui
+    }
     let user_data_dir = match switch("profile-dir") {
         Some(dir) if !dir.is_empty() => {
             std::path::absolute(dir).map_err(|e| format!("--profile-dir: {e}"))?
@@ -86,24 +107,33 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
     } else {
         first_run.then_some(Savers { memory: true, on_battery: true })
     };
-    let unsaved = if first_run { settings.save().err() } else { None };
-    let companion = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("companion")))
-        .filter(|dir| dir.join("manifest.json").is_file());
-    let handler = services::handler(user_data_dir.join("Broswer Sync"), settings, policy, Box::new(ChromiumPrefs));
+    if first_run {
+        problems.extend(settings.save().err());
+    }
+    let updater = app.zip(in_use).and_then(|(app, in_use)| {
+        let fetch = Box::new(chromium_integration::download);
+        Updater::new(app.into(), switch("update-url"), fetch, in_use).map_err(|e| problems.push(e)).ok()
+    });
+    let handler = services::handler(
+        user_data_dir.join("Broswer Sync"),
+        settings,
+        policy,
+        Box::new(ChromiumPrefs),
+        updater.clone(),
+    );
     let config = Config {
         profile: last_profile(&user_data_dir),
-        companion: companion.map(|dir| (dir, handler)),
+        companion: app.map(|dir| (dir.join("companion"), handler)),
+        started: updater.map(|updater| -> Arc<dyn Fn() + Send + Sync> { Arc::new(move || updater.started()) }),
         user_data_dir,
         start_url: START_URL.into(),
         savers,
         fewer_processes,
     };
-    if let Some(error) = unsaved {
-        config.log_error(&error);
+    for problem in problems {
+        config.log_error(&problem);
     }
-    Ok(config)
+    Ok(Some(config))
 }
 
 #[cfg(target_os = "windows")]
@@ -132,18 +162,19 @@ mod tests {
     fn profile_dir_and_memory_saver_follow_switches() {
         let dir = std::env::temp_dir().join(format!("broswer-test-{}", std::process::id()));
         let value = dir.to_string_lossy().into_owned();
-        let on = config(&|n| (n == "profile-dir").then(|| value.clone())).unwrap();
+        let on = config(&|n| (n == "profile-dir").then(|| value.clone())).unwrap().unwrap();
         assert_eq!(on.user_data_dir, dir);
         assert_eq!(on.savers, Some(Savers { memory: true, on_battery: true }));
         assert!(dir.is_dir());
         // Setelah itu pilihan pengguna di pengaturan Chromium tidak ditimpa.
-        let again = config(&|n| (n == "profile-dir").then(|| value.clone())).unwrap();
+        let again = config(&|n| (n == "profile-dir").then(|| value.clone())).unwrap().unwrap();
         assert_eq!(again.savers, None);
         let off = config(&|n| match n {
             "profile-dir" => Some(value.clone()),
             "no-memory-saver" => Some(String::new()),
             _ => None,
         })
+        .unwrap()
         .unwrap();
         assert_eq!(off.savers, Some(Savers { memory: false, on_battery: false }));
         std::fs::remove_dir_all(dir).unwrap();

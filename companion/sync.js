@@ -248,5 +248,22 @@ $("off").addEventListener("click", () => {
   if (confirm("Matikan sinkronisasi di perangkat ini? Bookmark di browser ini tetap ada.")) run(() => call("sync/disable"));
 });
 $("version").textContent = `Versi ${chrome.runtime.getManifest().version}`;
+
+const UPDATE = {
+  menunggu: () => "",
+  memeriksa: () => "Memeriksa pembaruan…",
+  mengunduh: (version) => `Mengunduh versi ${version}…`,
+  terbaru: () => "Sudah versi terbaru.",
+  siap: (version) => `Versi ${version} siap. Tutup dan buka lagi Broswer untuk memakainya.`,
+  gagal: (reason) => `Pembaruan gagal: ${reason}.`,
+};
+async function showUpdate(path = "update/status") {
+  const { state, detail } = await call(path);
+  $("update").textContent = UPDATE[state](detail);
+  if (state === "memeriksa" || state === "mengunduh") setTimeout(() => showUpdate().catch(showError), 1000);
+}
+$("checkUpdate").addEventListener("click", () => showUpdate("update/check").then(
+  () => setTimeout(() => showUpdate().catch(showError), 1000), showError));
+showUpdate().catch((e) => ($("update").textContent = e.message));
 showImport().catch(showError);
 show().catch(showError);

@@ -1,0 +1,2 @@
+4cdcdfc3f232144e529f1d7160f16e0177ab2c4667fd7c3a754555fc14860a7045e71a6a7c32e5e1cf2d8146f528bd4d05a1411fb4a2b81bfa9ccf8ae50b1408
+{"versi":"1.2.3.4","berkas":"a.zip","ukuran":1,"sha256":"00"}

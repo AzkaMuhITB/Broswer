@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::{
     import,
     settings::{Settings, Values},
+    update::Updater,
     vault::SystemVault,
 };
 
@@ -79,6 +80,7 @@ pub fn handler(
     settings: Settings,
     policy: Option<Policy>,
     prefs: Box<dyn Preferences>,
+    updater: Option<Arc<Updater>>,
 ) -> Handler {
     // Tiap profil punya bookmark sendiri, jadi keadaan sinkronisasinya juga
     // terpisah. Kalau dicampur, bookmark profil lain terbaca sebagai terhapus.
@@ -93,6 +95,13 @@ pub fn handler(
     };
     let settings = Mutex::new(settings);
     Arc::new(move |profile, path, body| {
+        if let Some(action) = path.strip_prefix("update/") {
+            let updater = updater.as_ref().ok_or("folder Broswer tidak dapat ditulisi, jadi tidak bisa diperbarui")?;
+            if action == "check" {
+                updater.check_now();
+            }
+            return write(json!(updater.status()));
+        }
         let sync = sync_of(profile)?;
         write(answer(path, body, &sync, &settings, &policy, &Prefs { profile, all: &*prefs })?)
     })
@@ -267,7 +276,7 @@ mod tests {
     fn memory_manager_follows_the_saved_setting() {
         let dir = std::env::temp_dir().join(format!("broswer-layanan-{}", std::process::id()));
         let (settings, _) = Settings::open(dir.join("settings.json"));
-        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()));
+        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()), None);
         let call = |path: &str, body: &str| handler(FIRST_PROFILE, path, body.as_bytes());
         let tabs = r#"{"free_ram":0.5,"tabs":[{"id":7,"active":false,"pinned":false,"audible":false,
             "discarded":false,"dirty":false,"web":true,"host":"a.test","idleMs":600000}]}"#;
@@ -287,7 +296,7 @@ mod tests {
         let cloud = dir.join("cloud");
         std::fs::create_dir_all(&cloud).unwrap();
         let (settings, _) = Settings::open(dir.join("settings.json"));
-        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()));
+        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()), None);
         let enable = json!({ "folder": cloud, "passphrase": "kata sandi untuk uji", "name": "A" }).to_string();
         handler("Profile 3", "sync/enable", enable.as_bytes()).unwrap();
         let enabled = |profile: &str| {

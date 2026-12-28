@@ -15,9 +15,10 @@
   #error:not(:empty) { position: sticky; top: 0; z-index: 1; margin: 0; padding: .75em 1em; background: #b3261e; color: #fff; border-radius: 4px; }
   #importExtensions { list-style: none; padding: 0; } #importExtensions li { display: flex; align-items: center; gap: .75rem; padding: .4rem 0; }
   #importExtensions label { margin: 0; flex: 1; font-weight: 400; } #importExtensions button { margin: 0; } #importExtensions small { display: block; }
+  #checkUpdate { margin: 0; padding: .2rem .6rem; }
 </style>
 <h1>Pengaturan Broswer</h1>
-<p><small id="version"></small></p>
+<p><small id="version"></small> <small id="update" role="status"></small> <button id="checkUpdate">Cek pembaruan</button></p>
 <p role="alert" id="error"></p>
 <form id="memory">
   <h2>Hemat RAM dan baterai</h2>

@@ -466,6 +466,105 @@ def check_import_extensions(ev, app):
             and all(x and x[1] for x in ev["setelah_buka_ulang"]) and not ev["galat"])
 
 
+@gate("pembaruan_otomatis")
+def check_auto_update(ev, app):
+    """Dari unduhan bertanda tangan sampai terpasang, dan pulih sendiri bila versi barunya rusak."""
+    import http.server, subprocess, threading
+    root = pathlib.Path(__file__).parents[2]
+    base, profile = new_profile(), new_profile()
+    old, server = base / "Broswer-windows-x64 (1)", base / "server"
+    new_version = json.loads((app.parent / "companion" / "manifest.json").read_text(encoding="utf-8"))["version"]
+    shutil.copytree(app.parent, old)
+    manifest = old / "companion" / "manifest.json"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(f'"{new_version}"', '"0.0.1"'), encoding="utf-8")
+    subprocess.run(["pwsh", "-File", str(root / "packaging" / "rilis.ps1"), "-App", str(app.parent), "-Out", str(server)], check=True)
+    listing, package = server / "pembaruan.txt", next(server.glob("*.zip"))
+    good = listing.read_bytes()
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(server))
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    exe, args = old / "broswer.exe", [f"--update-url=http://127.0.0.1:{web.server_port}"]
+    version = "chrome.runtime.getManifest().version"
+
+    def check(t):
+        b.js(t, "chrome.runtime.sendMessage({call: 'update/check'}).then(() => null)")
+        for _ in range(90):
+            time.sleep(1)
+            r = b.js(t, "chrome.runtime.sendMessage({call: 'update/status'})")["result"]
+            if r["state"] not in ("menunggu", "memeriksa", "mengunduh"):
+                return [r["state"], r["detail"]]
+        return ["terlalu lama", r]
+
+    b = Browser(exe, profile, args)
+    try:
+        t = companion(b)
+        time.sleep(1)
+        ev["versi_awal"] = b.js(t, version)
+        listing.write_bytes(good.replace(new_version.encode(), b"9" + new_version.encode()))
+        ev["keterangan_diubah"] = check(t)
+        listing.write_bytes(good)
+        with package.open("r+b") as f:
+            f.seek(1000)
+            byte = f.read(1)
+            f.seek(1000)
+            f.write(bytes([byte[0] ^ 1]))
+        ev["paket_diubah"] = check(t)
+        ev["tidak_disiapkan"] = not (old / ".pembaruan" / "siap").exists()
+        with package.open("r+b") as f:
+            f.seek(1000)
+            f.write(byte)
+        start = time.time()
+        ev["asli"] = check(t)
+        ev["detik"] = round(time.time() - start, 1)
+        b.js(t, "document.getElementById('checkUpdate').click()")
+        time.sleep(3)
+        ev["halaman"] = b.js(t, "document.getElementById('update').textContent")
+        shot("2b_pembaruan_siap")
+        b.js(t, "chrome.bookmarks.create({parentId: '1', title: 'tetap', url: 'https://tetap.test/'}).then(() => null)")
+        time.sleep(3)
+    finally:
+        close(b, profile, "sebelum pembaruan")
+    b = Browser(exe, profile, args, relaunches=True)
+    try:
+        t = companion(b)
+        time.sleep(1)
+        ev["versi_setelah_dibuka_lagi"] = b.js(t, version)
+        ev["bookmark_tetap"] = any(x[1] == "tetap" for x in b.js(t, TREE))
+        ev["cek_lagi"] = check(t)
+        ev["terbukti_jalan"] = not (old / ".pembaruan" / "coba").exists()
+    finally:
+        close(b, profile, "setelah pembaruan")
+
+    # Versi baru yang membuat Chromium mati saat mulai.
+    broken = old / ".pembaruan" / "siap"
+    shutil.copytree(old / "companion", broken / "companion")
+    text = (broken / "companion" / "manifest.json").read_text(encoding="utf-8")
+    (broken / "companion" / "manifest.json").write_text(text.replace(f'"{new_version}"', '"99.0.0.0"'), encoding="utf-8")
+    (broken / "icudtl.dat").write_bytes(b"rusak")
+    subprocess.Popen([str(exe), f"--profile-dir={profile}", *args])
+    time.sleep(12)
+    shot("2b_versi_rusak")
+    import psutil
+    left = [p for p in psutil.process_iter(["exe"]) if p.info["exe"] and pathlib.Path(p.info["exe"]).is_relative_to(old)]
+    ev["proses_versi_rusak"] = len(left)
+    for p in left:
+        p.kill()
+    time.sleep(2)
+    b = Browser(exe, profile, args, relaunches=True)
+    try:
+        t = companion(b)
+        time.sleep(1)
+        ev["versi_setelah_pulih"] = b.js(t, version)
+        ev["ditolak"] = (old / ".pembaruan" / "ditolak").read_text()
+    finally:
+        close(b, profile, "setelah pulih")
+        web.shutdown()
+    return (ev["versi_awal"] == "0.0.1" and ev["keterangan_diubah"][0] == "gagal" and "tidak sah" in ev["keterangan_diubah"][1]
+            and ev["paket_diubah"][0] == "gagal" and ev["tidak_disiapkan"] and ev["asli"] == ["siap", new_version]
+            and ev["versi_setelah_dibuka_lagi"] == new_version and ev["bookmark_tetap"] and ev["cek_lagi"][0] == "terbaru"
+            and ev["terbukti_jalan"] and ev["versi_setelah_pulih"] == new_version and ev["ditolak"] == "99.0.0.0")
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -523,6 +622,7 @@ def main():
     check_only_profile_3(app)
     check_update(app)
     check_import_extensions(app)
+    check_auto_update(app)
     check_discard(app, chrome)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():

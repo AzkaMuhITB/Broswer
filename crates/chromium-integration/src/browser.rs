@@ -11,7 +11,7 @@ use std::{
 
 use cef::*;
 
-use crate::{Config, Handler, prefs, profiles, switch_value};
+use crate::{Config, Handler, download, prefs, profiles, switch_value};
 
 pub fn new_app(config: Config) -> App {
     let (companion, handler) = config.companion.clone().unzip();
@@ -84,6 +84,9 @@ wrap_browser_process_handler! {
             }
             let url = command_line_get_global().and_then(|line| switch_value(&line, "url"));
             open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
+            if let Some(started) = &self.config.started {
+                started();
+            }
         }
 
         // Aplikasi dijalankan lagi dengan profil yang sama.
@@ -136,6 +139,7 @@ wrap_life_span_handler! {
                 profiles::browser_closed(browser);
             }
             if self.open.fetch_sub(1, Ordering::Relaxed) == 1 && !self.quitting.replace(true) {
+                download::cancel_all();
                 profiles::close_all();
                 quit_message_loop();
             }

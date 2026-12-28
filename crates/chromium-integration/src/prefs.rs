@@ -92,7 +92,7 @@ wrap_task! {
     }
 }
 
-fn on_ui_thread<T: Send + 'static>(
+pub(crate) fn on_ui_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let (send, receive) = mpsc::channel();

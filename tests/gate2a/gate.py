@@ -4,8 +4,8 @@ Tidak ada hasil yang diasumsikan: tiap pemeriksaan mencatat bukti mentah ke
 results/gate.json dan tangkapan layar ke results/*.png. Status yang mungkin:
 lulus, gagal, atau tidak_terbukti (pemeriksaan tidak dapat dijalankan).
 """
-import argparse, functools, http.server, json, pathlib, shutil, statistics
-import subprocess, tempfile, threading, time, traceback, urllib.parse, urllib.request
+import argparse, functools, http.server, json, os, pathlib, shutil, statistics
+import subprocess, sys, tempfile, threading, time, traceback, urllib.parse, urllib.request
 
 import psutil, websocket
 from PIL import ImageGrab
@@ -27,7 +27,7 @@ def shot(name):
 
 
 class Browser:
-    def __init__(self, exe, profile, extra=(), profile_switch="--profile-dir"):
+    def __init__(self, exe, profile, extra=(), profile_switch="--profile-dir", relaunches=False):
         self.args = [str(exe), f"{profile_switch}={profile}", f"--remote-debugging-port={PORT}",
                      "--remote-allow-origins=*", "--lang=en-US", *extra]
         self.start = time.time()
@@ -39,12 +39,15 @@ class Browser:
                     break
             except OSError:
                 pass
-            if self.proc.poll() is not None:
+            if self.proc.poll() is not None and not relaunches:
                 raise RuntimeError(f"browser berhenti, kode {self.proc.returncode}")
             time.sleep(0.25)
         else:
             raise RuntimeError("DevTools tidak merespons dalam 30 detik")
         self.ready = time.time() - self.start
+        if relaunches:  # setelah memasang pembaruan, Broswer berjalan sebagai proses baru
+            self.proc = next(p for p in psutil.process_iter(["exe", "cmdline"]) if p.info["exe"]
+                             and os.path.samefile(p.info["exe"], exe) and not any("--type=" in a for a in p.info["cmdline"]))
 
     def http(self, path, method="GET"):
         r = urllib.request.Request(f"http://127.0.0.1:{PORT}/json/{path}", method=method)
@@ -384,6 +387,8 @@ def main():
     (OUT / "gate.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():
         print(f"{k:16} {v['status']}")
+    # Codec H.264/AAC memang belum ada; selain itu harus lulus.
+    sys.exit(any(v["status"] != "lulus" for k, v in report.items() if k != "codec"))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # Menyusun folder aplikasi siap jalan: dist/Broswer
 # CefDir adalah folder distribusi CEF; bawaannya versi di mesin.json.
-param([string]$CefDir, [string]$Out = "dist/Broswer")
+# Build adalah angka keempat versi. Pembaruan otomatis hanya naik ke angka lebih besar.
+param([string]$CefDir, [string]$Out = "dist/Broswer", [int]$Build = 0)
 $ErrorActionPreference = "Stop"
 if (-not $CefDir) { $CefDir = & "$PSScriptRoot/mesin.ps1" }
 
@@ -21,7 +22,7 @@ Copy-Item "$CefDir/Release/bootstrap.exe" "$Out/broswer.exe"
 # Nama dan ikon sendiri, supaya terpisah dari Chrome di Task Manager dan taskbar.
 $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(\d+)\.(\d+)\.(\d+)"')
 if (-not $version.Success) { throw "versi tidak ditemukan di Cargo.toml" }
-$numbers = $version.Groups[1..3].Value
+$numbers = @($version.Groups[1..3].Value) + $Build
 $rc = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/rc.exe" | Sort-Object FullName | Select-Object -Last 1
 if (-not $rc) { throw "rc.exe (Windows SDK) tidak ditemukan" }
 $include = "${env:ProgramFiles(x86)}/Windows Kits/10/Include/$($rc.Directory.Parent.Name)"
@@ -46,7 +47,8 @@ $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
 Rename-Item "$Out/companion/background.js" "background-$hash.js"
 $manifest = Get-Content "$Out/companion/manifest.json" -Raw
 if (-not $manifest.Contains('"background.js"')) { throw "service worker tidak ditemukan di manifest pendamping" }
-Set-Content "$Out/companion/manifest.json" $manifest.Replace('"background.js"', "`"background-$hash.js`"") -NoNewline -Encoding utf8NoBOM
+$manifest = $manifest.Replace('"background.js"', "`"background-$hash.js`"") -replace '"version": "[^"]*"', "`"version`": `"$($numbers -join '.')`""
+Set-Content "$Out/companion/manifest.json" $manifest -NoNewline -Encoding utf8NoBOM
 Copy-Item "packaging/broswer.exe.manifest" "$Out/broswer.exe.manifest"
 Copy-Item "packaging/CEF-LICENSE.txt" "$Out/CEF-LICENSE.txt"
 foreach ($f in "libcef.dll", "resources.pak", "icudtl.dat", "CREDITS.html", "CEF-LICENSE.txt", "companion/manifest.json") {
