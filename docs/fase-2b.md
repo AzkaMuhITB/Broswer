@@ -18,7 +18,9 @@ chromium-integration/bridge.rs ──► lincah/services.rs ──► memory-man
 
 ## Manajer memori
 
-Masih percobaan dan mati secara bawaan. Nyalakan dengan `--memory-manager`, atau `--memory-manager=<tab hidup>,<detik menganggur>`.
+Aktif bawaan dan bisa diubah di halaman pengaturan Lincah (tombol Lincah di toolbar). `--memory-manager=<tab hidup>,<detik menganggur>` hanya untuk pengujian.
+
+Pada pembukaan pertama, Memory Saver Chromium dan Energy Saver selama baterai dipakai juga dinyalakan. Setelah itu pilihan pengguna di `chrome://settings/performance` tidak ditimpa.
 
 | Aturan | Bawaan | RAM tersedia di bawah 15% |
 |---|---|---|
@@ -31,10 +33,8 @@ Tidak pernah dilepas: tab aktif, tab bersuara, tab yang di-pin, tab dengan isian
 
 Belum ditangani, untuk 3B:
 
-- Panggilan video saat semua peserta diam (tab tidak terhitung bersuara).
+- Panggilan video saat semua peserta diam (tab tidak terhitung bersuara), kecuali situsnya ada di daftar yang selalu hidup.
 - Unduhan yang dibuat oleh skrip halaman.
-- Daftar situs yang selalu hidup, dan pengaturan di UI.
-- Membekukan (bukan melepas) tab untuk menghemat baterai.
 
 ## Sinkronisasi
 
@@ -51,12 +51,16 @@ Google membatasi Chrome Sync untuk Chrome sejak 15 Maret 2021, jadi Lincah tidak
 |---|---|
 | Bookmark | Ya |
 | Tab terbuka di perangkat lain | Ya, sebagai daftar tautan |
+| Daftar bacaan | Ya |
+| Pengaturan tampilan, bahasa, beranda, unduhan | Ya, sesuai `SHARED_PREFS`. Setelan keamanan dan privasi sengaja tidak ikut |
 | Riwayat | Belum. API ekstensi tidak bisa menulis waktu kunjungan yang asli |
-| Daftar ekstensi | Belum. Bisa ditampilkan, tetapi pemasangan tetap harus lewat Web Store |
+| Daftar ekstensi | Ya, sebagai tautan pemasangan ke Web Store |
 | Kata sandi situs | Tidak. API-nya tidak ada; pakai ekstensi pengelola kata sandi |
 | Ponsel | Tidak ada aplikasi Lincah di ponsel |
 
 Batasan: jam perangkat yang meleset jauh bisa membuat perubahan yang salah menang bila dua perangkat mengubah bookmark yang sama. Kata sandi yang lupa tidak bisa dipulihkan.
+
+Perangkat yang baru bergabung mengikuti pengaturan yang sudah ada, bukan menimpanya dengan nilai bawaan. Pengaturan dibaca dan ditulis lewat API preferensi CEF.
 
 ## Pengujian
 
@@ -80,14 +84,6 @@ Pembanding yang adil adalah baris kedua: RAM turun sendiri saat browser didiamka
 
 Jebakan binding `cef`: `on_before_resource_load` bawaannya CANCEL. Setiap `ResourceRequestHandler` harus menimpanya dengan `ReturnValue::CONTINUE`.
 
-## Sinkronisasi lokal bawaan Chromium: layak
+## Sinkronisasi lokal bawaan Chromium: tidak dipakai
 
-Diuji 28 Desember 2026 di Windows, [run 52229829157](https://github.com/AzkaMuhITB/Broswer/actions/runs/52229829157), dengan `--enable-local-sync-backend --local-sync-backend-dir=<folder>`. Ini jalur di balik kebijakan resmi `RoamingProfileSupportEnabled`, tanpa akun atau server Google.
-
-Dua profil Lincah yang dibuka **bergantian** dengan folder sama: bookmark, kata sandi situs, dan satu setelan (bilah bookmark) sampai di profil kedua. Hasil Chrome 159 sama. Ekstensi, riwayat, isian otomatis, dan tab belum diuji.
-
-Yang harus diselesaikan sebelum dipakai:
-
-- Semua data ada di satu berkas, `Default/profile.pb`. Dua PC yang menulis lewat folder cloud bisa saling menimpa, jadi berkas itu tidak boleh ditaruh langsung di folder cloud.
-- `profile.pb` memakai enkripsi keystore tanpa kata sandi pengguna. Anggap isinya terbuka bagi siapa pun yang memegang berkasnya.
-- Rancangan: `profile.pb` tetap lokal; Rust menggabungkan entitas dari perangkat lain saat browser tertutup, lalu menulis salinan terenkripsi per perangkat ke folder cloud seperti `browser-sync` sekarang. Akibatnya data selain bookmark baru masuk saat Lincah dibuka ulang.
+Secara teknis berfungsi di Chromium 158: bookmark, kata sandi situs, dan satu setelan berpindah antar profil ([run 52229829157](https://github.com/AzkaMuhITB/Broswer/actions/runs/52229829157)). Namun fitur ini [dihapus mulai Chromium 161](https://github.com/chromium/chromium/blob/main/components/policy/resources/templates/policy_definitions/Miscellaneous/RoamingProfileSupportEnabled.yaml). Memakainya berarti nanti harus memilih antara sinkronisasi dan pembaruan keamanan. Isinya, termasuk kata sandi, juga hanya dienkripsi dengan kunci di berkas yang sama.
