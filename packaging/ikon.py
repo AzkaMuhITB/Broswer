@@ -15,6 +15,7 @@ ImageDraw.Draw(base).polygon(BOLT, fill="white")
 icon = base.convert("RGBA")
 icon.putalpha(mask)
 
-icon.save(HERE / "lincah.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 48, 64, 128, 256)])
+# BMP: tidak semua bagian Windows menggambar ikon kecil berformat PNG.
+icon.save(HERE / "lincah.ico", bitmap_format="bmp", sizes=[(s, s) for s in (16, 20, 24, 32, 48, 64, 128, 256)])
 for size in (32, 128):
     icon.resize((size, size), Image.LANCZOS).save(HERE.parent / "companion" / f"ikon{size}.png", optimize=True)
