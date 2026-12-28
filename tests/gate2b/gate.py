@@ -47,7 +47,7 @@ def companion(b):
 
 def close(b, profile, name):
     b.close()
-    for log in (profile / "app.log", profile / "lincah.log"):
+    for log in (profile / "app.log", profile / "broswer.log"):
         if log.exists():
             print(f"-- {name} {log.name}\n" + log.read_text(encoding="utf-8", errors="replace")[-1500:], flush=True)
 
@@ -63,8 +63,8 @@ def check_bridge(ev, app):
         # Halaman web: kirim diam-diam, baca, dan sebagai navigasi.
         web = b.goto(f"http://localhost:{WEB}/p.html")
         ev["dari_web"] = b.js(web, """Promise.all([{}, {method: "POST", body: "{}"}].map(o =>
-            fetch("https://lincah.internal/config", o).then(r => r.text(), e => String(e))))""")
-        nav = b.goto("https://lincah.internal/config", 3)
+            fetch("https://broswer.internal/config", o).then(r => r.text(), e => String(e))))""")
+        nav = b.goto("https://broswer.internal/config", 3)
         ev["navigasi"] = b.js(nav, "document.documentElement.innerText.slice(0, 200)")
         web_blocked = all("sync" not in x for x in [*ev["dari_web"], ev["navigasi"]])
         return ev["dari_ekstensi"] == {"result": {"sync": False, "memory": True}} and web_blocked
@@ -104,14 +104,14 @@ def check_identity(ev, app):
         large, small = win32gui.ExtractIconEx(str(app), 0)
         ev["warna_ikon_berkas"] = icon_color(large[0])
         orange = lambda c: c[0] > 200 and 60 < c[1] < 170 and c[2] < 80
-        return (ev["proses"] == [("lincah.exe", "Lincah")] and orange(ev["warna_ikon_berkas"])
+        return (ev["proses"] == [("broswer.exe", "Broswer")] and orange(ev["warna_ikon_berkas"])
                 and bool(ev["warna_ikon_jendela"]) and all(map(orange, ev["warna_ikon_jendela"])))
     finally:
         close(b, profile, "identitas")
 
 
 def icon_color(icon):
-    """Warna di sisi kiri tengah: jingga pada ikon Lincah."""
+    """Warna di sisi kiri tengah: jingga pada ikon Broswer."""
     import win32gui, win32ui
     screen = win32ui.CreateDCFromHandle(win32gui.GetDC(0))
     dc, bitmap = screen.CreateCompatibleDC(), win32ui.CreateBitmap()
@@ -152,7 +152,7 @@ def check_sync(ev, app):
     files = list(cloud.iterdir())
     ev["berkas"] = [(f.name, f.stat().st_size) for f in files]
     ev["bocor_di_folder"] = any(word in f.read_bytes() for f in files for word in (b"rahasiaku", b"bacaanku", b"beranda.test"))
-    ev["sandi_bocor_di_profil"] = PASS.encode() in (pa / "Lincah Sync" / "state.json").read_bytes()
+    ev["sandi_bocor_di_profil"] = PASS.encode() in (pa / "Broswer Sync" / "state.json").read_bytes()
 
     b = Browser(app, pb)
     try:
@@ -216,11 +216,11 @@ def check_discard(ev, app, chrome):
         form = next(t for t in b.pages() if "//s1." in t["url"])
         b.js(form, "(() => { const i = document.body.appendChild(document.createElement('input')); i.id = 'isi'; i.focus(); })()")
         b.cdp(form, ("Input.insertText", {"text": "penting"}))
-        ev["lincah_sebelum"] = memory(b)
+        ev["broswer_sebelum"] = memory(b)
         t = companion(b)
         time.sleep(100)  # alarm berjalan tiap menit
         ev["tab"] = b.js(t, "chrome.tabs.query({}).then(l => l.map(t => [t.url, t.discarded, t.active]))")
-        ev["lincah_sesudah"] = memory(b)
+        ev["broswer_sesudah"] = memory(b)
         web = [x for x in ev["tab"] if ".localhost" in x[0]]
         ev["dilepas"] = sum(x[1] for x in web)
         ev["formulir_aman"] = not next(x for x in web if "//s1." in x[0])[1]
@@ -229,7 +229,7 @@ def check_discard(ev, app, chrome):
             await chrome.tabs.update(d.id, {active: true}); await new Promise(r => setTimeout(r, 4000));
             const n = (await chrome.tabs.query({url: d.url}))[0]; return [n.discarded, n.status, n.title]; })()""")
         return (ev["dilepas"] == 15 and ev["formulir_aman"] and ev["dibuka_lagi"][:2] == [False, "complete"]
-                and ev["lincah_sesudah"]["uss_mb"] < ev["lincah_sebelum"]["uss_mb"])
+                and ev["broswer_sesudah"]["uss_mb"] < ev["broswer_sebelum"]["uss_mb"])
     finally:
         close(b, profile, "lepas_tab")
 

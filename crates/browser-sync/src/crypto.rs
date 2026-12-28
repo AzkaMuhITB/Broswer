@@ -57,7 +57,7 @@ impl Keys {
 
     pub fn open(&mut self, data: &[u8]) -> Result<Vec<u8>, String> {
         if data.len() < HEADER || &data[..MAGIC.len()] != MAGIC {
-            return Err("bukan berkas sinkronisasi Lincah".into());
+            return Err("bukan berkas sinkronisasi Broswer".into());
         }
         let (header, body) = data.split_at(HEADER);
         let salt = header[MAGIC.len()..][..SALT].try_into().expect("panjang tetap");

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Lincah",
-  "description": "Sinkronisasi dan manajer memori bawaan Lincah.",
+  "name": "Broswer",
+  "description": "Sinkronisasi dan manajer memori bawaan Broswer.",
   "version": "0.2.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6mAnj7+5s5jFr5FbLUqPhefA24DA+Y5+5CI9H9ey9rfbTLipgKd1ScIs2NpGI+kLHooTImc5C04PuxT8haPS6MWqMJzq5/5dGHYrhmEFMZ7kO/73zLeuAtqWIGVeQfKBCDZTDk1Vy0AY7G3vIAbqUMhGcyXZELP5TvZahX/XRst+KQnnvWe0ikacjbW88A5SBif0L4IDPfEw4Nev56O5EDGGgJqrBeRqyvfI427CQNAgfd3Gd9G5eUt6M8YPFb1/aY7GCIwYsJJUL++FWaWknxHGgX4U7frD0Al1vTfjuYtfbSSyRZZr3FdqplAzO0+VApLuUtIwv2Tebo37BsTGWQIDAQAB",
   "incognito": "not_allowed",
@@ -9,6 +9,6 @@
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
   "icons": { "32": "ikon32.png", "128": "ikon128.png" },
-  "action": { "default_icon": { "32": "ikon32.png" }, "default_title": "Pengaturan Lincah" },
+  "action": { "default_icon": { "32": "ikon32.png" }, "default_title": "Pengaturan Broswer" },
   "options_page": "sync.html"
 }

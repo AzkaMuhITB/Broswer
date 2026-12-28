@@ -24,15 +24,15 @@ type BridgeContext = Shared<RefCell<Option<RequestContext>>>;
 pub fn new_app(config: Config) -> App {
     let context = BridgeContext::default();
     let companion = config.companion.as_ref().map(|(dir, _)| dir.clone());
-    LincahApp::new(companion, LincahBrowserProcess::new(
+    BroswerApp::new(companion, BroswerBrowserProcess::new(
         config,
-        LincahClient::new(LincahLifeSpan::new(Arc::default(), Cell::new(false), context.clone())),
+        BroswerClient::new(BroswerLifeSpan::new(Arc::default(), Cell::new(false), context.clone())),
         context,
     ))
 }
 
 wrap_app! {
-    struct LincahApp {
+    struct BroswerApp {
         companion: Option<PathBuf>,
         browser_process: BrowserProcessHandler,
     }
@@ -57,7 +57,7 @@ wrap_app! {
 }
 
 wrap_browser_process_handler! {
-    struct LincahBrowserProcess {
+    struct BroswerBrowserProcess {
         config: Config,
         client: Client,
         context: BridgeContext,
@@ -101,7 +101,7 @@ wrap_browser_process_handler! {
 }
 
 wrap_client! {
-    struct LincahClient {
+    struct BroswerClient {
         life_span: LifeSpanHandler,
     }
 
@@ -113,7 +113,7 @@ wrap_client! {
 }
 
 wrap_life_span_handler! {
-    struct LincahLifeSpan {
+    struct BroswerLifeSpan {
         open: Arc<AtomicUsize>,
         quitting: Cell<bool>,
         context: BridgeContext,
@@ -139,7 +139,7 @@ fn open_window(config: &Config, client: &Client, context: &BridgeContext, url: &
         ..Default::default()
     };
     #[cfg(target_os = "windows")]
-    let window_info = window_info.set_as_popup(Default::default(), "Lincah");
+    let window_info = window_info.set_as_popup(Default::default(), "Broswer");
 
     let created = browser_host_create_browser(
         Some(&window_info),

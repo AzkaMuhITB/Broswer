@@ -1,16 +1,16 @@
-//! Titik masuk Lincah.
+//! Titik masuk Broswer.
 
 pub mod services;
 mod settings;
 mod vault;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chromium_integration::{Config, Savers};
 use services::Preferences;
 use settings::Settings;
 
-const PRODUCT_DIR: &str = "Lincah";
+const PRODUCT_DIR: &str = "Broswer";
 const START_URL: &str = "chrome://newtab/";
 
 struct ChromiumPrefs;
@@ -25,6 +25,24 @@ impl Preferences for ChromiumPrefs {
     }
 }
 
+/// Memakai data dari masa aplikasi ini masih bernama Lincah.
+fn adopt_old_profile(base: &Path) -> Result<(), String> {
+    let (old, new) = (base.join("Lincah"), base.join(PRODUCT_DIR));
+    if !old.is_dir() || new.exists() {
+        return Ok(());
+    }
+    let rename = |from: &Path, to: &Path| {
+        std::fs::rename(from, to).map_err(|e| format!("{} (tutup Lincah dulu): {e}", from.display()))
+    };
+    let data = old.join("User Data");
+    for (from, to) in [("Lincah Sync", "Broswer Sync"), ("Lincah", "Broswer")] {
+        if data.join(from).is_dir() && !data.join(to).exists() {
+            rename(&data.join(from), &data.join(to))?;
+        }
+    }
+    rename(&old, &new)
+}
+
 /// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`, dan
 /// `--memory-manager=<tab hidup>,<detik menganggur>` untuk pengujian.
 pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String> {
@@ -34,15 +52,15 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
         }
         Some(_) => return Err("--profile-dir memerlukan nilai".into()),
         None => {
-            PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA tidak tersedia")?)
-                .join(PRODUCT_DIR)
-                .join("User Data")
+            let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA tidak tersedia")?);
+            adopt_old_profile(&base)?;
+            base.join(PRODUCT_DIR).join("User Data")
         }
     };
     std::fs::create_dir_all(&user_data_dir)
         .map_err(|e| format!("{}: {e}", user_data_dir.display()))?;
     let policy = switch("memory-manager").map(|v| services::parse_policy(&v)).transpose()?;
-    let (mut settings, first_run) = Settings::open(user_data_dir.join("Lincah").join("settings.json"));
+    let (mut settings, first_run) = Settings::open(user_data_dir.join("Broswer").join("settings.json"));
     let savers = if switch("no-memory-saver").is_some() {
         Some(Savers { memory: false, on_battery: false })
     } else {
@@ -53,7 +71,7 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
         .ok()
         .and_then(|exe| Some(exe.parent()?.join("companion")))
         .filter(|dir| dir.join("manifest.json").is_file());
-    let handler = services::handler(user_data_dir.join("Lincah Sync"), settings, policy, Box::new(ChromiumPrefs));
+    let handler = services::handler(user_data_dir.join("Broswer Sync"), settings, policy, Box::new(ChromiumPrefs));
     let config = Config {
         companion: companion.map(|dir| (dir, handler)),
         user_data_dir,
@@ -90,7 +108,7 @@ mod tests {
 
     #[test]
     fn profile_dir_and_memory_saver_follow_switches() {
-        let dir = std::env::temp_dir().join(format!("lincah-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("broswer-test-{}", std::process::id()));
         let value = dir.to_string_lossy().into_owned();
         let on = config(&|n| (n == "profile-dir").then(|| value.clone())).unwrap();
         assert_eq!(on.user_data_dir, dir);
@@ -107,6 +125,19 @@ mod tests {
         .unwrap();
         assert_eq!(off.savers, Some(Savers { memory: false, on_battery: false }));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn data_from_the_old_name_is_kept() {
+        let base = std::env::temp_dir().join(format!("broswer-pindah-{}", std::process::id()));
+        let state = base.join("Lincah").join("User Data").join("Lincah Sync");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("state.json"), "x").unwrap();
+        adopt_old_profile(&base).unwrap();
+        adopt_old_profile(&base).unwrap();
+        assert!(base.join("Broswer").join("User Data").join("Broswer Sync").join("state.json").is_file());
+        assert!(!base.join("Lincah").exists());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

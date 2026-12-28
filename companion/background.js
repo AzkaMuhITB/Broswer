@@ -186,4 +186,4 @@ async function start() {
   const { config } = await chrome.storage.session.get("config");
   if (!config && (await configure()).sync) await sync();
 }
-start().catch((e) => console.error("jembatan Lincah:", e.message));
+start().catch((e) => console.error("jembatan Broswer:", e.message));

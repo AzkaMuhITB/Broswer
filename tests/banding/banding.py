@@ -72,7 +72,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     serve()
     app, chrome = str(pathlib.Path(a.app).resolve()), a.chrome
-    runs = [("lincah", app, "--profile-dir", None), ("chrome_bawaan", chrome, "--user-data-dir", None),
+    runs = [("broswer", app, "--profile-dir", None), ("chrome_bawaan", chrome, "--user-data-dir", None),
             ("chrome_hemat", chrome, "--user-data-dir", SAVER)]
     turn = a.rep % len(runs)
     out = {"tab": a.tabs, "ram_mesin_gb": round(psutil.virtual_memory().total / 2**30, 1)}

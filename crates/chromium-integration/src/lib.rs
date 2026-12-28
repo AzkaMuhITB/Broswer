@@ -14,7 +14,7 @@ pub use bridge::Handler;
 pub use prefs::{read_profile_prefs, write_profile_pref};
 use cef::{args::Args, *};
 
-/// Ikon di packaging/lincah.rc.
+/// Ikon di packaging/broswer.rc.
 const ICON_ID: i32 = 32512;
 
 /// Tipe yang dibutuhkan titik masuk Windows.
@@ -96,7 +96,7 @@ pub unsafe fn run(
 
     let root = config.user_data_dir.to_string_lossy().into_owned();
     let profile = config.user_data_dir.join("Default");
-    let log = config.user_data_dir.join("lincah.log");
+    let log = config.user_data_dir.join("broswer.log");
     let settings = Settings {
         no_sandbox: i32::from(!cfg!(feature = "sandbox")),
         root_cache_path: root.as_str().into(),

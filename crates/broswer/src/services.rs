@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn memory_manager_follows_the_saved_setting() {
-        let dir = std::env::temp_dir().join(format!("lincah-layanan-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("broswer-layanan-{}", std::process::id()));
         let (settings, _) = Settings::open(dir.join("settings.json"));
         let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()));
         let call = |path: &str, body: &str| handler(path, body.as_bytes());

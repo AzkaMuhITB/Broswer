@@ -25,6 +25,7 @@ jobs:
             ~/.cargo/registry
             target
           key: cef158-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cef158-${{ runner.os }}-
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build
         shell: pwsh
@@ -33,7 +34,7 @@ jobs:
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
           cargo clippy --locked --release --all-targets -- -D warnings
           if ($LASTEXITCODE) { exit 1 }
-          cargo build --locked --release -p lincah --lib
+          cargo build --locked --release -p broswer --lib
           if ($LASTEXITCODE) { exit 1 }
       # Disimpan sebelum uji, supaya uji yang gagal tidak mengulang build penuh.
       - uses: actions/cache/save@v4
@@ -58,8 +59,8 @@ jobs:
           cargo test --locked --release
       - uses: actions/upload-artifact@v4
         with:
-          name: Lincah-windows-x64
-          path: dist/Lincah
+          name: Broswer-windows-x64
+          path: dist/Broswer
       - name: Gate
         shell: pwsh
         env:
@@ -68,14 +69,14 @@ jobs:
         run: |
           pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
           # "[tanpa-ram]" di pesan commit melewati benchmark saat mendiagnosis.
-          python tests/gate2a/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --reps ${{ contains(github.event.head_commit.message, '[tanpa-ram]') && '0' || '3' }}
+          python tests/gate2a/gate.py --app dist/Broswer/broswer.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --reps ${{ contains(github.event.head_commit.message, '[tanpa-ram]') && '0' || '3' }}
       - name: Gate 2B
         if: success() || failure()
         shell: pwsh
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
-        run: python tests/gate2b/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+        run: python tests/gate2b/gate.py --app dist/Broswer/broswer.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -96,15 +97,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Lincah-windows-x64
-          path: dist/Lincah
+          name: Broswer-windows-x64
+          path: dist/Broswer
       - shell: pwsh
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
         run: |
           pip install --quiet psutil==7.* websocket-client==1.* pillow
-          python tests/banding/banding.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --tabs ${{ matrix.tabs }} --rep ${{ matrix.rep }}
+          python tests/banding/banding.py --app dist/Broswer/broswer.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --tabs ${{ matrix.tabs }} --rep ${{ matrix.rep }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

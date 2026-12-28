@@ -2,23 +2,23 @@
 
 ## Bentuk dasar
 
-CEF tidak punya fungsi untuk melepas tab atau membaca bookmark. API ekstensi Chromium punya keduanya, jadi Lincah membawa satu ekstensi pendamping (`companion/`) yang hanya menjadi perantara. Keputusan dan data ada di Rust.
+CEF tidak punya fungsi untuk melepas tab atau membaca bookmark. API ekstensi Chromium punya keduanya, jadi Broswer membawa satu ekstensi pendamping (`companion/`) yang hanya menjadi perantara. Keputusan dan data ada di Rust.
 
 ```
 companion/ (chrome.tabs, chrome.bookmarks)
-   │  fetch https://lincah.internal/…   dijawab di dalam proses, tanpa port, tanpa jaringan
+   │  fetch https://broswer.internal/…   dijawab di dalam proses, tanpa port, tanpa jaringan
    ▼
-chromium-integration/bridge.rs ──► lincah/services.rs ──► memory-manager   (keputusan)
+chromium-integration/bridge.rs ──► broswer/services.rs ──► memory-manager   (keputusan)
                                                      └──► browser-sync     (gabung, enkripsi, simpan)
 ```
 
 - Handler dipasang lewat request context bersama, karena context global CEF tidak menerimanya.
 - Asal permintaan diperiksa dari `request_initiator` yang diisi Chromium. Selain ID ekstensi pendamping dijawab 403.
-- Pelepasan tab yang sudah dilakukan Memory Saver bawaan tetap berjalan. Manajer Lincah menambah aturan yang lebih cepat di atasnya.
+- Pelepasan tab yang sudah dilakukan Memory Saver bawaan tetap berjalan. Manajer Broswer menambah aturan yang lebih cepat di atasnya.
 
 ## Manajer memori
 
-Aktif bawaan dan bisa diubah di halaman pengaturan Lincah (tombol Lincah di toolbar). `--memory-manager=<tab hidup>,<detik menganggur>` hanya untuk pengujian.
+Aktif bawaan dan bisa diubah di halaman pengaturan Broswer (tombol Broswer di toolbar). `--memory-manager=<tab hidup>,<detik menganggur>` hanya untuk pengujian.
 
 Pada pembukaan pertama, Memory Saver Chromium dan Energy Saver selama baterai dipakai juga dinyalakan. Setelah itu pilihan pengguna di `chrome://settings/performance` tidak ditimpa.
 
@@ -38,14 +38,14 @@ Belum ditangani, untuk 3B:
 
 ## Sinkronisasi
 
-Google membatasi Chrome Sync untuk Chrome sejak 15 Maret 2021, jadi Lincah tidak memakai akun Google. Pengguna memilih folder yang sudah disinkronkan layanan lain (OneDrive, Google Drive, Syncthing) dan satu kata sandi. Tidak ada server Lincah.
+Google membatasi Chrome Sync untuk Chrome sejak 15 Maret 2021, jadi Broswer tidak memakai akun Google. Pengguna memilih folder yang sudah disinkronkan layanan lain (OneDrive, Google Drive, Syncthing) dan satu kata sandi. Tidak ada server Broswer.
 
-- Tiap perangkat hanya menulis berkasnya sendiri, `<id>.lincahsync`, jadi tidak ada konflik tulis.
+- Tiap perangkat hanya menulis berkasnya sendiri, `<id>.broswersync`, jadi tidak ada konflik tulis.
 - Isi berkas dienkripsi dengan XChaCha20-Poly1305. Kuncinya diturunkan dari kata sandi dengan Argon2id. Layanan cloud hanya melihat ukuran, waktu ubah, dan jumlah perangkat.
 - Kata sandi disimpan di perangkat dengan DPAPI Windows.
 - Perubahan terbaru menang per bookmark. Isi baru di folder yang dihapus perangkat lain dipindah ke "Other bookmarks", tidak hilang.
 - Sinkron berjalan saat startup, 3 detik setelah bookmark berubah, dan tiap 5 menit.
-- Sebelum sinkron pertama dan sebelum penghapusan besar, cadangan bookmark ditulis ke `Lincah Sync/` di profil.
+- Sebelum sinkron pertama dan sebelum penghapusan besar, cadangan bookmark ditulis ke `Broswer Sync/` di profil.
 
 | Data | Status |
 |---|---|
@@ -56,7 +56,7 @@ Google membatasi Chrome Sync untuk Chrome sejak 15 Maret 2021, jadi Lincah tidak
 | Riwayat | Belum. API ekstensi tidak bisa menulis waktu kunjungan yang asli |
 | Daftar ekstensi | Ya, sebagai tautan pemasangan ke Web Store |
 | Kata sandi situs | Tidak. API-nya tidak ada; pakai ekstensi pengelola kata sandi |
-| Ponsel | Tidak ada aplikasi Lincah di ponsel |
+| Ponsel | Tidak ada aplikasi Broswer di ponsel |
 
 Batasan: jam perangkat yang meleset jauh bisa membuat perubahan yang salah menang bila dua perangkat mengubah bookmark yang sama. Kata sandi yang lupa tidak bisa dipulihkan.
 
@@ -75,9 +75,9 @@ Uji 20 tab memakai batas yang dipendekkan (`--memory-manager=4,20`): 15 tab dile
 
 | Keadaan | USS | Commit |
 |---|---|---|
-| Lincah, 12 detik setelah 20 tab dibuka | 1.208 MB | 1.428 MB |
-| Lincah, didiamkan ±110 detik, tidak ada tab dilepas (3 run sebelumnya) | 891-901 MB | 1.123-1.151 MB |
-| Lincah, didiamkan ±110 detik, 15 tab dilepas | 427 MB | 480 MB |
+| Broswer, 12 detik setelah 20 tab dibuka | 1.208 MB | 1.428 MB |
+| Broswer, didiamkan ±110 detik, tidak ada tab dilepas (3 run sebelumnya) | 891-901 MB | 1.123-1.151 MB |
+| Broswer, didiamkan ±110 detik, 15 tab dilepas | 427 MB | 480 MB |
 | Chrome 159, 12 detik setelah 20 tab dibuka | 1.267 MB | 1.512 MB |
 
 Pembanding yang adil adalah baris kedua: RAM turun sendiri saat browser didiamkan. Penghematan dari pelepasan tab sekitar 52%. Chrome belum diukur setelah didiamkan atau dengan Memory Saver-nya sudah bekerja, jadi angka 427 dan 1.267 tidak boleh dibandingkan langsung. Halamannya halaman uji lokal, sekali ukur.

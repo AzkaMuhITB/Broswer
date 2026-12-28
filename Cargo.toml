@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/browser-sync", "crates/chromium-integration", "crates/lincah", "crates/memory-manager"]
+members = ["crates/browser-sync", "crates/chromium-integration", "crates/broswer", "crates/memory-manager"]
 
 [workspace.package]
 version = "0.1.0"

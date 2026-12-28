@@ -301,9 +301,9 @@ def bench_one(label, exe, counts, switch, extra):
 @gate("ram")
 def check_ram(app, chrome, counts, reps):
     first = ["--no-first-run", "--no-default-browser-check"]
-    raw = {"lincah": [], "chrome": []}
+    raw = {"broswer": [], "chrome": []}
     for _ in range(reps):  # bergantian supaya beban mesin merata
-        raw["lincah"].append(bench_one("lincah", app, counts, "--profile-dir", first))
+        raw["broswer"].append(bench_one("broswer", app, counts, "--profile-dir", first))
         if chrome:
             raw["chrome"].append(bench_one("chrome", chrome, counts, "--user-data-dir", first))
         print(json.dumps({k: v[-1:] for k, v in raw.items()}), flush=True)
@@ -348,7 +348,7 @@ def main():
         if b:
             b.close()
             report["keluar"] = {"status": "lulus" if b.clean_exit else "gagal", "bukti": {}}
-        for log in (p for p in (profile / "lincah.log", profile / "app.log") if p.exists()):
+        for log in (p for p in (profile / "broswer.log", profile / "app.log") if p.exists()):
             shutil.copy(log, OUT / log.name)
             print(f"== {log.name}\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:], flush=True)
     if report["start"]["status"] == "lulus":

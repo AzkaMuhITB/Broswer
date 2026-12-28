@@ -1,6 +1,6 @@
 //! Jalur ekstensi pendamping ke kode Rust, di dalam proses browser.
 //!
-//! Permintaan ke `https://lincah.internal/` dijawab di sini tanpa membuka port
+//! Permintaan ke `https://broswer.internal/` dijawab di sini tanpa membuka port
 //! dan tanpa keluar ke jaringan. Asal permintaan ditentukan Chromium
 //! (`request_initiator`), jadi halaman web tidak bisa memalsukannya.
 
@@ -10,7 +10,7 @@ use cef::*;
 
 /// Ditentukan oleh `key` di companion/manifest.json.
 pub const COMPANION_ID: &str = "phkibihidabomfigidpgcijlhnmdeicf";
-const PREFIX: &str = "https://lincah.internal/";
+const PREFIX: &str = "https://broswer.internal/";
 
 /// Menerima jalur dan isi JSON, mengembalikan JSON. Bisa dipanggil dari
 /// beberapa thread, tidak pernah dari thread UI.

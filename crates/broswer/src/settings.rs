@@ -1,4 +1,4 @@
-//! Pengaturan Lincah sendiri. Pengaturan browser lain ada di Chromium.
+//! Pengaturan Broswer sendiri. Pengaturan browser lain ada di Chromium.
 
 use std::{fs, path::PathBuf};
 

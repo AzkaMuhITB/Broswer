@@ -1,4 +1,4 @@
-"""Menggambar ikon Lincah. Jalankan ulang hanya bila gambarnya diubah."""
+"""Menggambar ikon Broswer. Jalankan ulang hanya bila gambarnya diubah."""
 import pathlib
 
 from PIL import Image, ImageDraw
@@ -16,6 +16,6 @@ icon = base.convert("RGBA")
 icon.putalpha(mask)
 
 # BMP: tidak semua bagian Windows menggambar ikon kecil berformat PNG.
-icon.save(HERE / "lincah.ico", bitmap_format="bmp", sizes=[(s, s) for s in (16, 20, 24, 32, 48, 64, 128, 256)])
+icon.save(HERE / "broswer.ico", bitmap_format="bmp", sizes=[(s, s) for s in (16, 20, 24, 32, 48, 64, 128, 256)])
 for size in (32, 128):
     icon.resize((size, size), Image.LANCZOS).save(HERE.parent / "companion" / f"ikon{size}.png", optimize=True)

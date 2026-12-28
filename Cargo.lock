@@ -166,6 +166,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "broswer"
+version = "0.1.0"
+dependencies = [
+ "browser-sync",
+ "chromium-integration",
+ "memory-manager",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "browser-sync"
 version = "0.1.0"
 dependencies = [
@@ -813,18 +825,6 @@ checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
 dependencies = [
  "cfg-if",
  "windows-link 0.2.1",
-]
-
-[[package]]
-name = "lincah"
-version = "0.1.0"
-dependencies = [
- "browser-sync",
- "chromium-integration",
- "memory-manager",
- "serde",
- "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

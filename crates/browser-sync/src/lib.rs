@@ -1,4 +1,4 @@
-//! Sinkronisasi bookmark, pengaturan, daftar bacaan, tab, dan daftar ekstensi antar perangkat, tanpa server Lincah.
+//! Sinkronisasi bookmark, pengaturan, daftar bacaan, tab, dan daftar ekstensi antar perangkat, tanpa server Broswer.
 //!
 //! Pengguna memilih folder yang sudah disinkronkan layanan lain (Google Drive,
 //! OneDrive, Syncthing). Tiap perangkat hanya menulis berkasnya sendiri, jadi
@@ -21,7 +21,7 @@ use merge::{Records, State};
 pub use merge::{Child, Node, Op};
 use serde::{Deserialize, Serialize};
 
-const EXTENSION: &str = "lincahsync";
+const EXTENSION: &str = "broswersync";
 const MAX_FILE: u64 = 64 << 20;
 const MIN_PASSPHRASE: usize = 10;
 /// Penghapusan sebanyak ini dalam satu putaran didahului cadangan.
@@ -165,7 +165,7 @@ impl Sync {
         }
         let saved = Saved {
             device: random::<16>()?.iter().map(|b| format!("{b:02x}")).collect(),
-            name: if name.trim().is_empty() { "Lincah".into() } else { name.trim().into() },
+            name: if name.trim().is_empty() { "Broswer".into() } else { name.trim().into() },
             folder,
             salt: random()?,
             passphrase: self.vault.protect(passphrase.as_bytes())?,
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn two_profiles_share_a_folder_and_survive_restart() {
-        let base = std::env::temp_dir().join(format!("lincah-sync-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("broswer-sync-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let cloud = base.join("cloud");
         fs::create_dir_all(&cloud).unwrap();
@@ -390,7 +390,7 @@ mod tests {
         assert!(a.round(4, snapshot(&["satu"])).unwrap().ops.is_empty());
 
         // Berkas asing yang rusak dilaporkan, tidak menghentikan sinkronisasi.
-        fs::write(cloud.join("x.lincahsync"), b"rusak").unwrap();
+        fs::write(cloud.join("x.broswersync"), b"rusak").unwrap();
         a.round(5, snapshot(&["satu"])).unwrap();
         assert_eq!(a.status().problems.len(), 1);
         a.disable().unwrap();
