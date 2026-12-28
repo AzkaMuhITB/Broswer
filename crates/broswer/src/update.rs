@@ -233,8 +233,10 @@ impl Updater {
         let Ok(turn) = lock_file(&work.join("giliran")) else {
             return self.set("gagal", "folder aplikasi tidak dapat ditulisi");
         };
-        if turn.try_lock().is_err() {
-            return;
+        match turn.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return,
+            Err(TryLockError::Error(e)) => return self.set("gagal", &e.to_string()),
         }
         self.set("memeriksa", "");
         match self.download(&work) {
