@@ -190,7 +190,6 @@ def check_store(b, profile):
     add = next((x for x in page["tombol"] if x["t"].startswith("Add to")), None)
     if not add or add["d"]:
         return "gagal", ev
-    mouse = {"x": add["x"], "y": add["y"], "button": "left", "clickCount": 1}
     # Pencatat jawaban API Web Store, supaya kegagalan bisa dijelaskan.
     b.js(t, """(() => { window.__log = []; const p = chrome.webstorePrivate; if (!p) { __log.push('tanpa webstorePrivate'); return; }
         for (const k of ['beginInstallWithManifest3', 'completeInstall']) { const f = p[k]; if (!f) { __log.push('tanpa ' + k); continue; }
@@ -198,7 +197,18 @@ def check_store(b, profile):
             return f.call(p, ...a, (...r) => { __log.push(k + ': ' + JSON.stringify(r) + ' ' + (chrome.runtime?.lastError?.message ?? '')); cb?.(...r); }); }; }
           catch (e) { __log.push(String(e)); } } })()""")
     confirm = None
+    ev["di_titik_klik"] = []
     for turn in range(2):
+        # Google kadang menampilkan ajakan memakai Chrome yang bisa menutupi tombolnya.
+        promo = next((c for n, c in uia_buttons(b) if n == "Don't use Chrome"), None)
+        ev["ajakan_chrome"] = promo is not None
+        if promo:
+            promo.click_input()
+            time.sleep(2)
+        add = next((x for x in b.js(t, find)["tombol"] if x["t"].startswith("Add to")), add)
+        mouse = {"x": add["x"], "y": add["y"], "button": "left", "clickCount": 1}
+        ev["di_titik_klik"].append(b.js(t, f"(e => e && [e.tagName, e.id, (e.innerText ?? '').slice(0, 60)])"
+                                           f"(document.elementFromPoint({add['x']}, {add['y']}))"))
         b.cdp(t, ("Page.bringToFront", {}), ("Input.dispatchMouseEvent", {"type": "mousePressed", **mouse}),
               ("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse}))
         for _ in range(10):
