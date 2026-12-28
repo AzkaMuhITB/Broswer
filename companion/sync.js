@@ -12,6 +12,20 @@ const add = (parent, tag, text) => {
 };
 const time = (ms) => (ms ? new Date(ms).toLocaleString("id") : "belum pernah");
 
+/** Pemasangan tetap lewat Web Store dan persetujuan pengguna. */
+async function showMissing(parent, extensions, title) {
+  const installed = new Set((await chrome.management.getAll()).map((e) => e.id));
+  const missing = extensions.filter((e) => /^[a-p]{32}$/.test(e.id) && !installed.has(e.id));
+  if (!missing.length) return;
+  add(parent, "h2", title);
+  const list = add(parent, "ul");
+  for (const extension of missing) {
+    const link = add(add(list, "li"), "a", extension.name);
+    link.href = `https://chromewebstore.google.com/detail/${extension.id}`;
+    link.target = "_blank";
+  }
+}
+
 async function show() {
   const settings = await call("settings/get");
   $("on").checked = settings.memory;
@@ -29,7 +43,6 @@ async function show() {
   $("problems").replaceChildren();
   status.problems.forEach((p) => add($("problems"), "li", p));
   $("devices").replaceChildren();
-  const installed = new Set((await chrome.management.getAll()).map((e) => e.id));
   for (const device of status.devices) {
     const tabs = device.tabs.filter((t) => /^https?:/.test(t.url));
     if (tabs.length) add($("devices"), "h2", `Tab di ${device.name} (${time(device.updated)})`);
@@ -40,16 +53,7 @@ async function show() {
       link.target = "_blank";
       link.rel = "noreferrer";
     }
-    // Pemasangan tetap lewat Web Store dan persetujuan pengguna.
-    const missing = device.extensions.filter((e) => /^[a-p]{32}$/.test(e.id) && !installed.has(e.id));
-    if (!missing.length) continue;
-    add($("devices"), "h2", `Ekstensi di ${device.name} yang belum ada di sini`);
-    const extensions = add($("devices"), "ul");
-    for (const extension of missing) {
-      const link = add(add(extensions, "li"), "a", extension.name);
-      link.href = `https://chromewebstore.google.com/detail/${extension.id}`;
-      link.target = "_blank";
-    }
+    await showMissing($("devices"), device.extensions, `Ekstensi di ${device.name} yang belum ada di sini`);
   }
 }
 
@@ -72,6 +76,47 @@ $("setup").addEventListener("submit", (event) => {
     $("passphrase").value = "";
   });
 });
+async function showImport() {
+  const profiles = await call("import/profiles");
+  $("import").hidden = !profiles.length;
+  $("profile").replaceChildren(...profiles.map((p) => new Option(`${p.name} (${p.bookmarks} bookmark)`, p.id)));
+}
+
+/** Menggabungkan ke folder yang sudah ada, supaya impor ulang tidak menggandakan. */
+async function importInto(parentId, nodes, result) {
+  const existing = await chrome.bookmarks.getChildren(parentId);
+  for (const { title, url, children } of nodes) {
+    const same = existing.find((e) => e.title === title && (url ? e.url === url : !e.url));
+    if (same && url) {
+      result.skipped++;
+      continue;
+    }
+    try {
+      const node = same ?? (await chrome.bookmarks.create({ parentId, title, url: url ?? undefined }));
+      if (url) result.added++;
+      if (!same) existing.push(node);
+      if (!url) await importInto(node.id, children, result);
+    } catch (e) {
+      console.warn("impor:", title, e.message);
+      result.failed++;
+    }
+  }
+}
+
+$("importNow").addEventListener("click", () => run(async () => {
+  const { bookmarks, extensions } = await call("import/load", $("profile").value);
+  const result = { added: 0, skipped: 0, failed: 0 };
+  const [tree] = await chrome.bookmarks.getTree();
+  const root = (type, id) => tree.children.find((c) => c.folderType === type || c.id === id)?.id;
+  const other = root("other", "2");
+  const targets = { bar: root("bookmarks-bar", "1"), other, mobile: root("mobile", "3") ?? other };
+  for (const [name, nodes] of Object.entries(bookmarks)) await importInto(targets[name], nodes, result);
+  $("imported").textContent = `${result.added} bookmark disalin, ${result.skipped} sudah ada`
+    + (result.failed ? `, ${result.failed} gagal.` : ".");
+  $("importExtensions").replaceChildren();
+  await showMissing($("importExtensions"), extensions, "Ekstensi Chrome yang belum ada di sini");
+}));
+
 $("memory").addEventListener("submit", (event) => {
   event.preventDefault();
   run(() => call("settings/set", {
@@ -89,4 +134,5 @@ $("now").addEventListener("click", () => run(async () => {}));
 $("off").addEventListener("click", () => {
   if (confirm("Matikan sinkronisasi di perangkat ini? Bookmark di browser ini tetap ada.")) run(() => call("sync/disable"));
 });
+showImport().catch((e) => ($("error").textContent = e.message));
 show().catch((e) => ($("error").textContent = e.message));

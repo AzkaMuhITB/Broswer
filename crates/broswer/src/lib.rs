@@ -1,5 +1,6 @@
 //! Titik masuk Broswer.
 
+mod import;
 pub mod services;
 mod settings;
 mod vault;

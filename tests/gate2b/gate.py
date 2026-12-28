@@ -1,7 +1,7 @@
 """Gate Fase 2B di Windows: ekstensi pendamping, jembatan Rust, sinkronisasi, dan
 pelepasan tab. Bukti mentah ditulis ke results/gate2b.json.
 """
-import argparse, functools, json, pathlib, shutil, sys, tempfile, time, traceback
+import argparse, functools, json, os, pathlib, shutil, sys, tempfile, time, traceback
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "gate2a"))
 from gate import OUT, WEB, Browser, memory, serve, shot  # noqa: E402
@@ -214,6 +214,55 @@ def open_tabs(b, n):
     time.sleep(12)
 
 
+@gate("impor_chrome")
+def check_import(ev, app, chrome):
+    """Bookmark dibuat di Chrome asli, lalu diimpor dengan menekan tombolnya."""
+    if not chrome:
+        ev["alasan"] = "Chrome tidak ada"
+        return False
+    local = new_profile()
+    data = local / "Google" / "Chrome" / "User Data"
+    data.mkdir(parents=True)
+    b = Browser(chrome, data, ["--no-first-run", "--no-default-browser-check"], "--user-data-dir")
+    try:
+        t = b.goto("chrome://bookmarks/", 3)
+        b.js(t, """(async () => { const c = chrome.bookmarks.create; const f = await c({parentId: "1", title: "Kerja"});
+            await c({parentId: f.id, title: "dalam", url: "https://dalam.test/"});
+            await c({parentId: "2", title: "lain", url: "https://lain.test/"}); })()""")
+        time.sleep(4)
+        expected = b.js(t, TREE)
+    finally:
+        b.close()
+    ext = "d" * 32
+    folder = data / "Default" / "Extensions" / ext / "1_0"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps(
+        {"name": "Ekstensi Uji", "update_url": "https://clients2.google.com/service/update2/crx"}), encoding="utf-8")
+
+    profile, before = new_profile(), os.environ["LOCALAPPDATA"]
+    os.environ["LOCALAPPDATA"] = str(local)
+    try:
+        b = Browser(app, profile)
+    finally:
+        os.environ["LOCALAPPDATA"] = before
+    try:
+        t = companion(b)
+        for turn in ("pertama", "kedua"):
+            b.js(t, "document.getElementById('importNow').click()")
+            time.sleep(3)
+            ev[turn] = b.js(t, "document.getElementById('imported').textContent")
+        ev["tautan"] = b.js(t, "[...document.querySelectorAll('#importExtensions a')].map(a => [a.textContent, a.href])")
+        ev["galat"] = b.js(t, "document.getElementById('error').textContent")
+        ev["pohon"], ev["pohon_chrome"] = b.js(t, TREE), expected
+        shot("2b_halaman_impor")
+        urls = lambda tree: sorted(x for x in tree if x[2] or x[1] == "Kerja")
+        return (urls(ev["pohon"]) == urls(expected) and len(urls(expected)) == 3 and ev["pertama"].startswith("2 bookmark disalin")
+                and ev["kedua"].startswith("0 bookmark disalin, 2 sudah ada") and not ev["galat"]
+                and ev["tautan"] == [["Ekstensi Uji", f"https://chromewebstore.google.com/detail/{ext}"]])
+    finally:
+        close(b, profile, "impor")
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -264,7 +313,9 @@ def main():
     check_identity(app)
     check_bridge(app)
     check_sync(app)
-    check_discard(app, a.chrome if a.chrome and a.chrome.exists() else None)
+    chrome = a.chrome if a.chrome and a.chrome.exists() else None
+    check_import(app, chrome)
+    check_discard(app, chrome)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():
         print(f"{k:16} {v['status']}")

@@ -62,6 +62,10 @@ Batasan: jam perangkat yang meleset jauh bisa membuat perubahan yang salah menan
 
 Perangkat yang baru bergabung mengikuti pengaturan yang sudah ada, bukan menimpanya dengan nilai bawaan. Pengaturan dibaca dan ditulis lewat API preferensi CEF.
 
+## Impor dari Chrome
+
+Tombol di halaman pengaturan menyalin bookmark dari profil Chrome di komputer yang sama (`Bookmarks` dan `AccountBookmarks`) dan menampilkan ekstensi Web Store yang belum terpasang. Sekali jalan, bukan sinkronisasi. Bookmark dengan judul dan alamat sama di folder yang sama dilewati, jadi impor bisa diulang. Kata sandi dan riwayat tidak dibaca. Kodenya di `crates/broswer/src/import.rs`.
+
 ## Pengujian
 
 - `cargo test`: 300 riwayat acak pada tiga perangkat harus berakhir identik.

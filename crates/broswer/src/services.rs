@@ -13,6 +13,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
+    import,
     settings::{Settings, Values},
     vault::SystemVault,
 };
@@ -128,6 +129,13 @@ fn answer(
         "settings/set" => {
             settings.update(read::<Values>(body)?)?;
             return Ok(json!(settings.values));
+        }
+        "import/profiles" => {
+            return Ok(json!(import::chrome_dir().map(|dir| import::profiles(&dir)).unwrap_or_default()));
+        }
+        "import/load" => {
+            let dir = import::chrome_dir().ok_or("LOCALAPPDATA tidak tersedia")?;
+            return Ok(json!(import::load(&dir, &read::<String>(body)?)?));
         }
         _ => {}
     }
