@@ -46,7 +46,7 @@ class Browser:
             raise RuntimeError("DevTools tidak merespons dalam 30 detik")
         self.ready = time.time() - self.start
         if relaunches:  # setelah memasang pembaruan, Broswer berjalan sebagai proses baru
-            self.proc = next(p for p in psutil.process_iter(["exe", "cmdline"]) if p.info["exe"]
+            self.proc = next(p for p in psutil.process_iter(["exe", "cmdline"]) if (p.info["exe"] or "").endswith("broswer.exe")
                              and os.path.samefile(p.info["exe"], exe) and not any("--type=" in a for a in p.info["cmdline"]))
 
     def http(self, path, method="GET"):
