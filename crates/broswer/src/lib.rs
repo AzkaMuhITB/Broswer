@@ -44,8 +44,8 @@ fn adopt_old_profile(base: &Path) -> Result<(), String> {
     rename(&old, &new)
 }
 
-/// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`, dan
-/// `--memory-manager=<tab hidup>,<detik menganggur>` untuk pengujian.
+/// Switch: `--profile-dir=<folder>`, `--url=<alamat>`, `--no-memory-saver`,
+/// `--max-saving`, dan `--memory-manager=<tab hidup>,<detik menganggur>` untuk pengujian.
 pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String> {
     let user_data_dir = match switch("profile-dir") {
         Some(dir) if !dir.is_empty() => {
@@ -62,6 +62,10 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
         .map_err(|e| format!("{}: {e}", user_data_dir.display()))?;
     let policy = switch("memory-manager").map(|v| services::parse_policy(&v)).transpose()?;
     let (mut settings, first_run) = Settings::open(user_data_dir.join("Broswer").join("settings.json"));
+    if switch("max-saving").is_some() {
+        settings.values.max_saving = true;
+    }
+    let fewer_processes = settings.values.max_saving;
     let savers = if switch("no-memory-saver").is_some() {
         Some(Savers { memory: false, on_battery: false })
     } else {
@@ -78,6 +82,7 @@ pub fn config(switch: &dyn Fn(&str) -> Option<String>) -> Result<Config, String>
         user_data_dir,
         start_url: START_URL.into(),
         savers,
+        fewer_processes,
     };
     if let Some(error) = unsaved {
         config.log_error(&error);

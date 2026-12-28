@@ -40,9 +40,14 @@ def new_profile():
 
 
 def companion(b):
+    """Halaman pengaturan. Tepat setelah browser terbuka, ekstensinya mungkin belum dimuat."""
     t = b.new_tab(PAGE)
-    time.sleep(2)
-    return t
+    for _ in range(10):
+        time.sleep(2)
+        if b.js(t, "!!document.getElementById('memory')"):
+            return t
+        b.cdp(t, ("Page.navigate", {"url": PAGE}))
+    raise RuntimeError("halaman pengaturan tidak terbuka: " + b.js(t, "document.body.innerText.slice(0, 300)"))
 
 
 def close(b, profile, name):

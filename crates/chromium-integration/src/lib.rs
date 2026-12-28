@@ -33,6 +33,9 @@ pub struct Config {
     /// Pilihan hemat daya dan RAM bawaan Chromium. `None` berarti ikuti yang
     /// sudah tersimpan, yaitu pilihan pengguna di chrome://settings/performance.
     pub savers: Option<Savers>,
+    /// Mengurangi proses Chromium, dengan harga perpindahan halaman sedikit
+    /// lebih lambat. Sandbox dan isolasi antar situs tidak berubah.
+    pub fewer_processes: bool,
     /// Folder ekstensi pendamping dan kode yang menjawabnya.
     pub companion: Option<(PathBuf, Handler)>,
 }

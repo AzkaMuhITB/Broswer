@@ -191,13 +191,29 @@ def check_store(b, profile):
     if not add or add["d"]:
         return "gagal", ev
     mouse = {"x": add["x"], "y": add["y"], "button": "left", "clickCount": 1}
-    b.cdp(t, ("Page.bringToFront", {}), ("Input.dispatchMouseEvent", {"type": "mousePressed", **mouse}),
-          ("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse}))
-    time.sleep(10)
+    # Pencatat jawaban API Web Store, supaya kegagalan bisa dijelaskan.
+    b.js(t, """(() => { window.__log = []; const p = chrome.webstorePrivate; if (!p) { __log.push('tanpa webstorePrivate'); return; }
+        for (const k of ['beginInstallWithManifest3', 'completeInstall']) { const f = p[k]; if (!f) { __log.push('tanpa ' + k); continue; }
+          try { p[k] = (...a) => { __log.push('panggil ' + k); const cb = a.pop();
+            return f.call(p, ...a, (...r) => { __log.push(k + ': ' + JSON.stringify(r) + ' ' + (chrome.runtime?.lastError?.message ?? '')); cb?.(...r); }); }; }
+          catch (e) { __log.push(String(e)); } } })()""")
+    confirm = None
+    for turn in range(2):
+        b.cdp(t, ("Page.bringToFront", {}), ("Input.dispatchMouseEvent", {"type": "mousePressed", **mouse}),
+              ("Input.dispatchMouseEvent", {"type": "mouseReleased", **mouse}))
+        for _ in range(10):
+            time.sleep(2)
+            names = uia_buttons(b)
+            confirm = next((c for n, c in names if n == "Add extension"), None)
+            if confirm:
+                break
+        if confirm:
+            break
+    ev["klik"] = turn + 1
     shot("store_2_dialog")
-    names = uia_buttons(b)
     ev["tombol_native"] = [n for n, _ in names if n][:60]
-    confirm = next((c for n, c in names if n == "Add extension"), None)
+    ev["api_store"] = b.js(t, "window.__log")
+    ev["halaman_sesudah"] = b.js(t, "document.body.innerText.slice(0, 500)")
     ev["dialog_izin_muncul"] = confirm is not None
     if confirm:
         confirm.click_input()

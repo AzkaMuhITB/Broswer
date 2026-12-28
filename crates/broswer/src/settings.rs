@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub struct Values {
     /// Melepas tab yang menganggur dari RAM.
     pub memory: bool,
+    /// Hemat maksimal: mengabaikan dua batas di bawah dan mengurangi proses.
+    pub max_saving: bool,
     pub keep_tabs: usize,
     pub idle_minutes: u32,
     pub keep_sites: Vec<String>,
@@ -19,13 +21,14 @@ impl Default for Values {
     fn default() -> Self {
         // Rapat daring tidak selalu bersuara, dan melepasnya memutus panggilan.
         let calls = ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "discord.com", "web.whatsapp.com"];
-        Self { memory: true, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into() }
+        Self { memory: true, max_saving: false, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into() }
     }
 }
 
 impl Values {
     pub fn policy(&self) -> Policy {
-        Policy { keep: self.keep_tabs, idle_ms: u64::from(self.idle_minutes) * 60_000, sites: self.keep_sites.clone() }
+        let (keep, minutes) = if self.max_saving { (1, 1) } else { (self.keep_tabs, self.idle_minutes) };
+        Policy { keep, idle_ms: u64::from(minutes) * 60_000, sites: self.keep_sites.clone() }
     }
 
     /// Merapikan masukan pengguna: alamat lengkap menjadi nama host.

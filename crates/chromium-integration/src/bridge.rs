@@ -4,7 +4,7 @@
 //! dan tanpa keluar ke jaringan. Asal permintaan ditentukan Chromium
 //! (`request_initiator`), jadi halaman web tidak bisa memalsukannya.
 
-use std::{path::Path, sync::{Arc, Mutex}};
+use std::sync::{Arc, Mutex};
 
 use cef::*;
 
@@ -15,18 +15,6 @@ const PREFIX: &str = "https://broswer.internal/";
 /// Menerima jalur dan isi JSON, mengembalikan JSON. Bisa dipanggil dari
 /// beberapa thread, tidak pernah dari thread UI.
 pub type Handler = Arc<dyn Fn(&str, &[u8]) -> Result<Vec<u8>, String> + Send + Sync>;
-
-/// Menambahkan ekstensi pendamping ke baris perintah proses browser.
-pub fn load_companion(command_line: &CommandLine, dir: &Path) {
-    let name = CefString::from("load-extension");
-    let given = CefString::from(&command_line.switch_value(Some(&name))).to_string();
-    let mut value = dir.to_string_lossy().into_owned();
-    if !given.is_empty() {
-        value = format!("{given},{value}");
-        command_line.remove_switch(Some(&name));
-    }
-    command_line.append_switch_with_value(Some(&name), Some(&value.as_str().into()));
-}
 
 pub fn new_handler(handler: Handler) -> RequestContextHandler {
     BridgeContext::new(handler)

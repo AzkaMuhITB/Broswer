@@ -32,11 +32,11 @@ def used(before, after):
     return round(sum(t - before.get(k, 0) for k, t in after.items()), 2)
 
 
-def measure(exe, switch, tabs, idle, state=None):
+def measure(exe, switch, tabs, idle, state=None, extra=()):
     profile = pathlib.Path(tempfile.mkdtemp(prefix="banding-"))
     if state:
         (profile / "Local State").write_text(json.dumps(state), encoding="utf-8")
-    b = Browser(exe, profile, FIRST, switch)
+    b = Browser(exe, profile, [*FIRST, *extra], switch)
     try:
         row = {"versi": b.version["Browser"], "siap_detik": round(b.ready, 2)}
         b.goto(f"http://s1.localhost:{WEB}/p.html?1", 1)
@@ -72,12 +72,13 @@ def main():
     OUT.mkdir(exist_ok=True)
     serve()
     app, chrome = str(pathlib.Path(a.app).resolve()), a.chrome
-    runs = [("broswer", app, "--profile-dir", None), ("chrome_bawaan", chrome, "--user-data-dir", None),
-            ("chrome_hemat", chrome, "--user-data-dir", SAVER)]
+    runs = [("broswer", app, "--profile-dir", None, ()), ("broswer_maksimal", app, "--profile-dir", None, ["--max-saving"]),
+            ("chrome_bawaan", chrome, "--user-data-dir", None, ()),
+            ("chrome_hemat", chrome, "--user-data-dir", SAVER, ())]
     turn = a.rep % len(runs)
     out = {"tab": a.tabs, "ram_mesin_gb": round(psutil.virtual_memory().total / 2**30, 1)}
-    for name, exe, switch, state in runs[turn:] + runs[:turn]:  # urutan berputar tiap ulangan
-        out[name] = measure(exe, switch, a.tabs, a.idle, state)
+    for name, exe, switch, state, extra in runs[turn:] + runs[:turn]:  # urutan berputar tiap ulangan
+        out[name] = measure(exe, switch, a.tabs, a.idle, state, extra)
         print(name, json.dumps(out[name]), flush=True)
     print("BANDING " + json.dumps(out), flush=True)
     (OUT / f"banding-{a.tabs}-{a.rep}.json").write_text(json.dumps(out, indent=1), encoding="utf-8")

@@ -26,9 +26,16 @@ async function showMissing(parent, extensions, title) {
   }
 }
 
+function limits() {
+  $("max").disabled = !$("on").checked;
+  $("keep").disabled = $("idle").disabled = $("max").checked || !$("on").checked;
+}
+
 async function show() {
   const settings = await call("settings/get");
   $("on").checked = settings.memory;
+  $("max").checked = settings.max_saving;
+  limits();
   $("keep").value = settings.keep_tabs;
   $("idle").value = settings.idle_minutes;
   $("sites").value = settings.keep_sites.join("\n");
@@ -121,11 +128,14 @@ $("memory").addEventListener("submit", (event) => {
   event.preventDefault();
   run(() => call("settings/set", {
     memory: $("on").checked,
+    max_saving: $("max").checked,
     keep_tabs: Number($("keep").value),
     idle_minutes: Number($("idle").value),
     keep_sites: $("sites").value.split("\n"),
   }));
 });
+$("on").addEventListener("change", limits);
+$("max").addEventListener("change", limits);
 $("performance").addEventListener("click", (event) => {
   event.preventDefault();
   chrome.tabs.create({ url: "chrome://settings/performance" });

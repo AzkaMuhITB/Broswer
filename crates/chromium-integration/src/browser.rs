@@ -24,16 +24,29 @@ type BridgeContext = Shared<RefCell<Option<RequestContext>>>;
 pub fn new_app(config: Config) -> App {
     let context = BridgeContext::default();
     let companion = config.companion.as_ref().map(|(dir, _)| dir.clone());
-    BroswerApp::new(companion, BroswerBrowserProcess::new(
+    BroswerApp::new(companion, config.fewer_processes, BroswerBrowserProcess::new(
         config,
         BroswerClient::new(BroswerLifeSpan::new(Arc::default(), Cell::new(false), context.clone())),
         context,
     ))
 }
 
+/// Menambah isi switch berbentuk daftar tanpa menimpa yang sudah ada.
+fn append_to_list(line: &CommandLine, name: &str, value: &str) {
+    let name = CefString::from(name);
+    let given = CefString::from(&line.switch_value(Some(&name))).to_string();
+    let mut value = value.to_string();
+    if !given.is_empty() {
+        value = format!("{given},{value}");
+        line.remove_switch(Some(&name));
+    }
+    line.append_switch_with_value(Some(&name), Some(&value.as_str().into()));
+}
+
 wrap_app! {
     struct BroswerApp {
         companion: Option<PathBuf>,
+        fewer_processes: bool,
         browser_process: BrowserProcessHandler,
     }
 
@@ -45,8 +58,15 @@ wrap_app! {
             command_line: Option<&mut CommandLine>,
         ) {
             let is_browser = process_type.is_none_or(|t| t.to_string().is_empty());
-            if let (true, Some(dir), Some(line)) = (is_browser, &self.companion, command_line) {
-                bridge::load_companion(line, dir);
+            let Some(line) = command_line.filter(|_| is_browser) else { return };
+            if let Some(dir) = &self.companion {
+                append_to_list(line, "load-extension", &dir.to_string_lossy());
+            }
+            if self.fewer_processes {
+                // Tab dari situs yang sama berbagi proses. Situs berbeda tetap terpisah.
+                line.append_switch(Some(&"process-per-site".into()));
+                // Proses halaman cadangan, dan panel UI yang dimuat sebelum dibuka.
+                append_to_list(line, "disable-features", "SpareRendererForSitePerProcess,PreloadTopChromeWebUI");
             }
         }
 

@@ -88,11 +88,11 @@ jobs:
     needs: windows
     if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[tanpa-ram]') }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        tabs: [20, 50]
+        tabs: [5, 20, 50]
         rep: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
