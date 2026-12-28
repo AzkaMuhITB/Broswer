@@ -1,0 +1,31 @@
+# Menguji paket yang sudah jadi, tanpa build, untuk laporan "tidak bisa dibuka".
+name: Uji buka
+on:
+  push:
+    branches: [claude/beautiful-hypatia-iftw26]
+    paths: [".github/workflows/buka.yml", "tests/buka/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  buka:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lama: ["52266393079", "52284657879"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Broswer-windows-x64, path: lama, run-id: "${{ matrix.lama }}", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: Broswer-windows-x64, path: baru, run-id: "52292559043", github-token: "${{ github.token }}" }
+      - shell: pwsh
+        env: { PYTHONUTF8: "1", PYTHONIOENCODING: utf-8 }
+        run: |
+          pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
+          python tests/buka/buka.py --baru baru --lama lama
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "buka-${{ matrix.lama }}", path: results }

@@ -2,7 +2,7 @@ name: Gate Windows
 on:
   push:
     branches: [fase-2a, claude/beautiful-hypatia-iftw26]
-    paths-ignore: ["docs/**", ".github/workflows/mesin.yml"]
+    paths-ignore: ["docs/**", "tests/buka/**", ".github/workflows/mesin.yml", ".github/workflows/buka.yml"]
   workflow_dispatch:
 permissions:
   contents: read

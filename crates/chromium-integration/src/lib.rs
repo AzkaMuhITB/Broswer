@@ -89,13 +89,13 @@ pub unsafe fn run(
     }
 
     let Some(command_line) = args.as_cmd_line() else {
-        eprintln!("baris perintah tidak dapat dibaca");
+        show_failure("baris perintah tidak dapat dibaca");
         return 1;
     };
     let config = match make_config(&|name| switch_value(&command_line, name)) {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("konfigurasi gagal: {error}");
+            show_failure(&error);
             return 1;
         }
     };
@@ -114,7 +114,7 @@ pub unsafe fn run(
         ..Default::default()
     };
 
-    let mut app = browser::new_app(config);
+    let mut app = browser::new_app(config.clone());
     if initialize(
         Some(args.as_main_args()),
         Some(&settings),
@@ -124,12 +124,40 @@ pub unsafe fn run(
     {
         // Termasuk kasus normal: instance lain sudah memakai profil ini dan
         // telah menerima permintaan membuka jendela baru.
-        return get_exit_code();
+        let code = get_exit_code();
+        if !NORMAL_EXITS.contains(&code) {
+            let error = format!("Chromium tidak dapat dimulai (kode {code})");
+            config.log_error(&error);
+            show_failure(&error);
+        }
+        return code;
     }
 
     run_message_loop();
     shutdown();
     0
+}
+
+/// Kode keluar Chromium (`cef_resultcode_t`) yang bukan kegagalan: keluar biasa,
+/// diteruskan ke proses yang sudah berjalan, dan dimulai ulang oleh Chromium.
+const NORMAL_EXITS: [i32; 5] = [0, 24, 38, 41, 42];
+
+/// Aplikasi GUI tidak punya stderr yang terlihat. Tanpa ini, gagal mulai
+/// tampak seperti tidak terjadi apa-apa.
+fn show_failure(message: &str) {
+    eprintln!("{message}");
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MessageBoxW(window: *mut std::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+        }
+        const ICON_ERROR: u32 = 0x10;
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (text, title) = (wide(&format!("Broswer tidak bisa dibuka.\n\n{message}")), wide("Broswer"));
+        // SAFETY: kedua teks diakhiri nol dan hidup selama panggilan ini.
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), ICON_ERROR) };
+    }
 }
 
 /// `Some("")` untuk switch tanpa nilai, `None` bila tidak ada.
