@@ -131,13 +131,18 @@ fn swap(app: &Path, new: &Path, old: &Path) -> io::Result<()> {
     result
 }
 
+/// Windows menolak mengunci berkas yang dibuka hanya untuk menambah (`append`).
+fn lock_file(path: &Path) -> io::Result<File> {
+    File::options().create(true).write(true).truncate(false).open(path)
+}
+
 /// Menerapkan atau membatalkan pembaruan yang menunggu. Dipanggil sebelum
 /// Chromium dimulai.
 pub fn prepare(app: &Path) -> Result<Start, String> {
     let text = |e: io::Error| format!("pembaruan: {e}");
     let work = app.join(WORK);
     fs::create_dir_all(&work).map_err(text)?;
-    let lock = File::options().create(true).append(true).open(work.join("dipakai")).map_err(text)?;
+    let lock = lock_file(&work.join("dipakai")).map_err(text)?;
     match lock.try_lock() {
         Ok(()) => {
             let swapped = apply(app, &work);
@@ -225,7 +230,7 @@ impl Updater {
     fn check(&self) {
         let work = self.app.join(WORK);
         // Satu pemeriksaan pada satu waktu, juga antar proses dari folder yang sama.
-        let Ok(turn) = File::options().create(true).append(true).open(work.join("giliran")) else {
+        let Ok(turn) = lock_file(&work.join("giliran")) else {
             return self.set("gagal", "folder aplikasi tidak dapat ditulisi");
         };
         if turn.try_lock().is_err() {
