@@ -15,12 +15,15 @@ TREE = """chrome.bookmarks.getTree().then(([t]) => { const out = [];
 PREFS = {"bookmark_bar.show_on_all_tabs": True, "webkit.webprefs.default_font_size": 21, "homepage": "https://beranda.test/"}
 READ = "chrome.readingList.query({}).then(l => l.map(e => [e.url, e.title, e.hasBeenRead]))"
 report = {}
+only = []  # kosong berarti semua gate
 
 
 def gate(name):
     def deco(fn):
         @functools.wraps(fn)
         def run(*a):
+            if only and name not in only:
+                return
             print(f"== {name}", flush=True)
             evidence = {}
             try:
@@ -627,7 +630,7 @@ def check_passwords(ev, app):
         time.sleep(3)
         b.js(t, add("https://satu.test/masuk", "saya", "rahasia-satu"))
         b.js(t, add("https://dua.test/", "", "rahasia-dua"))
-        b.http(f"close/{t['id']}")
+        b.cdp(t, ("Page.navigate", {"url": "about:blank"}))
         t = enable(b, cloud, "A", PASS)
         ev["A_dibatalkan"] = sync(b, t, accept=False)
         ev["berkas_setelah_batal"] = len(list(cloud.glob("*.broswersandi")))
@@ -646,7 +649,7 @@ def check_passwords(ev, app):
             const old = find("https://dua.test/");
             await {api}.removeCredential(old.id, old.storedIn); return null; }})""")
         time.sleep(1)
-        b.http(f"close/{t['id']}")
+        b.cdp(t, ("Page.navigate", {"url": "about:blank"}))
         ev["B_kedua"] = sync(b, companion(b))
     finally:
         close(b, b_dir, "sandi B")
@@ -708,7 +711,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", required=True, type=pathlib.Path)
     p.add_argument("--chrome", type=pathlib.Path)
+    p.add_argument("--only", nargs="*", default=[], help="hanya gate ini, saat mendiagnosis")
     a = p.parse_args()
+    only.extend(a.only)
     OUT.mkdir(exist_ok=True)
     serve()
     app = a.app.resolve()
