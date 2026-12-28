@@ -87,7 +87,8 @@ $("setup").addEventListener("submit", (event) => {
 });
 async function showImport() {
   const profiles = await call("import/profiles");
-  $("import").hidden = !profiles.length;
+  $("noChrome").hidden = profiles.length > 0;
+  $("profile").disabled = $("importNow").hidden = !profiles.length;
   $("profile").replaceChildren(...profiles.map((p) => new Option(`${p.name} (${p.bookmarks} bookmark)`, p.id)));
 }
 
