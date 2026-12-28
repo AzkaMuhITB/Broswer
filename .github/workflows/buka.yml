@@ -1,14 +1,12 @@
-# Menguji paket yang sudah jadi, tanpa build, untuk laporan "tidak bisa dibuka".
+# Sementara: menampilkan kunci publik dari secret, untuk dipasang di kode.
 name: Uji buka
 on:
   push:
     branches: [claude/beautiful-hypatia-iftw26]
-    paths: [".github/workflows/buka.yml", "tests/buka/**"]
+    paths: [".github/workflows/buka.yml"]
 permissions:
   contents: read
-  actions: read
 jobs:
-  # Memeriksa secret PEMBARUAN_KUNCI; hanya kunci publiknya yang dicetak.
   kunci:
     runs-on: windows-latest
     timeout-minutes: 5
@@ -17,26 +15,4 @@ jobs:
       - shell: pwsh
         env:
           PEMBARUAN_KUNCI: ${{ secrets.PEMBARUAN_KUNCI }}
-        run: |
-          ./packaging/kunci.ps1
-          New-Item -ItemType Directory app/companion | Out-Null
-          Copy-Item companion/manifest.json app/companion
-          ./packaging/rilis.ps1 -App app -Out keluar
-  periksa:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        rusak: ["", "libcef.dll", "broswer.dll"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: Broswer-windows-x64, path: baru, run-id: "52292559043", github-token: "${{ github.token }}" }
-      - shell: pwsh
-        run: |
-          $to = "$HOME\Downloads\Compressed\Broswer-windows-x64 (1)"
-          New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-          Move-Item baru $to
-          if ("${{ matrix.rusak }}") { Remove-Item "$to\${{ matrix.rusak }}" }
-          Get-Content tests/buka/periksa.ps1 -Raw | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/buka/periksa.ps1
+        run: ./packaging/kunci.ps1
