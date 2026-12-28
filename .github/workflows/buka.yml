@@ -8,24 +8,21 @@ permissions:
   contents: read
   actions: read
 jobs:
-  buka:
+  periksa:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        lama: ["52266393079", "52284657879"]
+        rusak: ["", "libcef.dll", "broswer.dll"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: Broswer-windows-x64, path: lama, run-id: "${{ matrix.lama }}", github-token: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
         with: { name: Broswer-windows-x64, path: baru, run-id: "52292559043", github-token: "${{ github.token }}" }
       - shell: pwsh
-        env: { PYTHONUTF8: "1", PYTHONIOENCODING: utf-8 }
         run: |
-          pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
-          python tests/buka/buka.py --baru baru --lama lama
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "buka-${{ matrix.lama }}", path: results }
+          $to = "$HOME\Downloads\Compressed\Broswer-windows-x64 (1)"
+          New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+          Move-Item baru $to
+          if ("${{ matrix.rusak }}") { Remove-Item "$to\${{ matrix.rusak }}" }
+          Get-Content tests/buka/periksa.ps1 -Raw | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/buka/periksa.ps1
