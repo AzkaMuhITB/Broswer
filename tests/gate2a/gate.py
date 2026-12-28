@@ -233,8 +233,32 @@ def check_popup(b, profile):
     item.click_input()
     time.sleep(4)
     ev["target_ekstensi"] = [(t["type"], t["url"]) for t in b.targets() if t["url"].startswith("chrome-extension://")]
-    ok = any("popup" in u for _, u in ev["target_ekstensi"])
+    pop = next((t for t in b.targets() if t["url"].endswith("/popup.html")), None)
+    tabs = []
+    for w in uia_windows(b):
+        tabs += [c.window_text() for c in w.descendants(control_type="TabItem")]
+    ev["tab"] = tabs
+    if pop:
+        ev["ukuran_popup"] = b.js(pop, "[innerWidth, innerHeight, document.visibilityState, document.body.innerText.slice(0, 300)]")
+        ev["ukuran_halaman"] = b.js(next(t for t in b.pages() if f":{WEB}/" in t["url"]), "[innerWidth, innerHeight]")
+    # Popup asli: terlihat, lebih sempit dari halaman, dan tidak menambah tab.
+    ok = bool(pop) and len(tabs) == 1 and ev["ukuran_popup"][2] == "visible" and ev["ukuran_popup"][0] < ev["ukuran_halaman"][0]
     return ("lulus" if ok else "gagal"), ev
+
+
+@gate("buka_ulang")
+def check_restart(app, profile):
+    """Memory Saver tersimpan dan ekstensi masih aktif setelah browser dibuka ulang."""
+    state = json.loads((profile / "Local State").read_text(encoding="utf-8"))
+    saver = state.get("performance_tuning", {}).get("high_efficiency_mode", {}).get("state")
+    b = Browser(app, profile)
+    try:
+        t = b.goto("chrome://extensions/", 5)
+        exts = b.js(t, "chrome.developerPrivate.getExtensionsInfo().then(l => l.map(e => [e.id, e.state, e.version, e.location]))")
+    finally:
+        b.close()
+    ok = saver == 2 and any(e[0] == EXT_ID and e[1] == "ENABLED" for e in exts)
+    return ("lulus" if ok else "gagal"), {"memory_saver_state": saver, "ekstensi": exts}
 
 
 def memory(b):
@@ -326,7 +350,9 @@ def main():
         log = profile / "lincah.log"
         if log.exists():
             shutil.copy(log, OUT / "lincah.log")
+            print("== lincah.log\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:], flush=True)
     if report["start"]["status"] == "lulus":
+        check_restart(app, profile)
         check_ram(app, chrome, [1, 5, 10, 20], a.reps)
     (OUT / "gate.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():
