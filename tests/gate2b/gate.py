@@ -577,22 +577,10 @@ def check_passwords(ev, app):
         ev["alasan"] = "mengganti kata sandi akun Windows, jadi hanya di mesin uji sekali pakai"
         return False
     windows_password = "UjiBroswer12345"
-    import win32crypt, win32security
-    protect = lambda: win32crypt.CryptProtectData(b"uji", None, None, None, None, 0)  # noqa: E731
-    before = protect()
+    import win32security
     subprocess.run(["net", "user", os.environ["USERNAME"], windows_password], check=True, capture_output=True)
-    # Penggantian paksa merusak kunci DPAPI lama. Dicoba sampai Windows memakai kunci baru.
-    def readable(blob):
-        try:
-            return win32crypt.CryptUnprotectData(blob, None, None, None, 0)[1] == b"uji"
-        except Exception as e:
-            return str(e)
-    ev["dpapi"] = []
-    for _ in range(6):
-        win32security.LogonUser(os.environ["USERNAME"], ".", windows_password, 2, 0).Close()
-        blob = protect()
-        ev["dpapi"].append([before[24:40].hex()[:8], blob[24:40].hex()[:8], readable(before), readable(blob)])
-        time.sleep(5)
+    # Penggantian paksa merusak kunci DPAPI lama. Login sekali membuat Windows memakai kunci baru.
+    win32security.LogonUser(os.environ["USERNAME"], ".", windows_password, 2, 0).Close()
     cloud, a, b_dir = new_profile(), new_profile(), new_profile()
     api = "chrome.passwordsPrivate"
     ev["dialog"] = []
@@ -673,7 +661,6 @@ def check_passwords(ev, app):
         ev["B_kedua"] = sync(b, companion(b))
     finally:
         close(b, b_dir, "sandi B")
-    ev["dpapi"].append([readable(before), readable(blob), protect()[24:40].hex()[:8]])
     b = Browser(app, a)
     try:
         ev["A_kedua"] = sync(b, companion(b))
