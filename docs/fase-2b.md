@@ -83,6 +83,8 @@ Mati secara bawaan. Situs tetap dimuat langsung dari server aslinya; tidak ada s
 | open.spotify.com | 547 MB | 586 MB |
 | youtube.com | 555 MB | 563 MB |
 
+`companion/youtube.js` bisa membatasi kualitas video YouTube ke 480p atau 720p. Itu baru diuji dengan halaman tiruan, belum di YouTube asli.
+
 YouTube menolak memutar video di mesin CI ("Sign in to confirm you're not a bot"), jadi angkanya bukan angka saat menonton. Di Spotify, `requestMediaKeySystemAccess('com.widevine.alpha')` ditolak dan AAC tidak didukung: lagunya tidak bisa diputar.
 
 ## Profil tambahan

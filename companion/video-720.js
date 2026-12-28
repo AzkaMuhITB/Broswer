@@ -1,0 +1,1 @@
+var broswerVideoHeight = 720;

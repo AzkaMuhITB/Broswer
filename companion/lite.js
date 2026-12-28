@@ -46,6 +46,20 @@ export async function applyLite({ lite, lite_off_sites }) {
   });
 }
 
+/** Skrip pembatas kualitas video YouTube, tidak bergantung pada mode Lite. */
+export const videoScripts = ({ video_height }) =>
+  [480, 720].includes(video_height)
+    ? [{
+        id: "youtube",
+        js: [`video-${video_height}.js`, "youtube.js"],
+        matches: ["https://www.youtube.com/*", "https://www.youtube-nocookie.com/*"],
+        allFrames: true,
+        runAt: "document_start",
+        world: "MAIN",
+        persistAcrossSessions: false,
+      }]
+    : [];
+
 /** Skrip isi untuk `chrome.scripting.registerContentScripts`. */
 export const liteScripts = ({ lite, lite_off_sites }) =>
   lite

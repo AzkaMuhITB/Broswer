@@ -19,13 +19,15 @@ pub struct Values {
     pub lite: bool,
     /// Situs yang tampil penuh walau mode Lite menyala.
     pub lite_off_sites: Vec<String>,
+    /// Batas tinggi video YouTube: 480 atau 720. Selain itu berarti otomatis.
+    pub video_height: u32,
 }
 
 impl Default for Values {
     fn default() -> Self {
         // Rapat daring tidak selalu bersuara, dan melepasnya memutus panggilan.
         let calls = ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "discord.com", "web.whatsapp.com"];
-        Self { memory: true, max_saving: false, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into(), lite: false, lite_off_sites: Vec::new() }
+        Self { memory: true, max_saving: false, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into(), lite: false, lite_off_sites: Vec::new(), video_height: 0 }
     }
 }
 

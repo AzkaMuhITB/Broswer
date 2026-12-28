@@ -34,6 +34,7 @@ function limits() {
 async function show() {
   const settings = await call("settings/get");
   $("lite").checked = settings.lite;
+  $("video").value = settings.video_height;
   $("liteOff").value = settings.lite_off_sites.join("\n");
   $("on").checked = settings.memory;
   $("max").checked = settings.max_saving;
@@ -135,7 +136,7 @@ const saveSettings = async (change) => call("settings/set", { ...(await call("se
 
 $("liteForm").addEventListener("submit", (event) => {
   event.preventDefault();
-  run(() => saveSettings({ lite: $("lite").checked, lite_off_sites: $("liteOff").value.split("\n") }));
+  run(() => saveSettings({ lite: $("lite").checked, video_height: Number($("video").value), lite_off_sites: $("liteOff").value.split("\n") }));
 });
 $("memory").addEventListener("submit", (event) => {
   event.preventDefault();

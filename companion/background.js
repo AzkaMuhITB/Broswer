@@ -1,5 +1,5 @@
 import { call } from "./bridge.js";
-import { applyLite, liteScripts } from "./lite.js";
+import { applyLite, liteScripts, videoScripts } from "./lite.js";
 
 const ROOTS = { "bookmarks-bar": "bar", other: "other", mobile: "mobile" };
 const ROOT_IDS = { 1: "bar", 2: "other", 3: "mobile" }; // Chromium tanpa `folderType`
@@ -181,7 +181,7 @@ async function applySettings() {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: "lite", title: "Mode Lite di situs ini: nyalakan/matikan", contexts: ["action", "page"] });
   await chrome.scripting.unregisterContentScripts();
-  const scripts = liteScripts(settings);
+  const scripts = [...liteScripts(settings), ...videoScripts(settings)];
   if (config.memory) {
     scripts.push(
       { id: "dirty", js: ["dirty.js"], matches: ["<all_urls>"], allFrames: true, runAt: "document_start", persistAcrossSessions: false },
