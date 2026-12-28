@@ -12,6 +12,7 @@ chromium-integration/bridge.rs ──► lincah/services.rs ──► memory-man
                                                      └──► browser-sync     (gabung, enkripsi, simpan)
 ```
 
+- Handler dipasang lewat request context bersama, karena context global CEF tidak menerimanya.
 - Asal permintaan diperiksa dari `request_initiator` yang diisi Chromium. Selain ID ekstensi pendamping dijawab 403.
 - Pelepasan tab yang sudah dilakukan Memory Saver bawaan tetap berjalan. Manajer Lincah menambah aturan yang lebih cepat di atasnya.
 

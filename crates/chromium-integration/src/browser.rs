@@ -1,8 +1,9 @@
 //! Siklus hidup browser: membuka jendela dan keluar saat tab terakhir ditutup.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     path::PathBuf,
+    rc::Rc as Shared,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -13,11 +14,20 @@ use cef::*;
 
 use crate::{Config, bridge, prefs, switch_value};
 
+/// Request context profil utama yang membawa jembatan ke Rust.
+///
+/// Context global CEF tidak bisa diberi handler, jadi dipakai context lain
+/// dengan penyimpanan yang sama. Service worker hanya terlayani selama context
+/// ini hidup, dan harus dilepas sebelum CEF dimatikan.
+type BridgeContext = Shared<RefCell<Option<RequestContext>>>;
+
 pub fn new_app(config: Config) -> App {
+    let context = BridgeContext::default();
     let companion = config.companion.as_ref().map(|(dir, _)| dir.clone());
     LincahApp::new(companion, LincahBrowserProcess::new(
         config,
-        LincahClient::new(LincahLifeSpan::new(Arc::default(), Cell::new(false))),
+        LincahClient::new(LincahLifeSpan::new(Arc::default(), Cell::new(false), context.clone())),
+        context,
     ))
 }
 
@@ -50,6 +60,7 @@ wrap_browser_process_handler! {
     struct LincahBrowserProcess {
         config: Config,
         client: Client,
+        context: BridgeContext,
     }
 
     impl BrowserProcessHandler {
@@ -57,8 +68,18 @@ wrap_browser_process_handler! {
             if let Err(error) = prefs::set_memory_saver(self.config.memory_saver) {
                 self.config.log_error(&format!("Memory Saver tidak dapat diatur: {error}"));
             }
+            if let Some((_, handler)) = &self.config.companion {
+                let shared = request_context_cef_create_context_shared(
+                    request_context_get_global_context().as_mut(),
+                    Some(&mut bridge::new_handler(handler.clone())),
+                );
+                if shared.is_none() {
+                    self.config.log_error("jembatan ekstensi pendamping gagal dibuat");
+                }
+                self.context.replace(shared);
+            }
             let url = command_line_get_global().and_then(|line| switch_value(&line, "url"));
-            open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
+            open_window(&self.config, &self.client, &self.context, url.as_deref().unwrap_or(&self.config.start_url));
         }
 
         // Aplikasi dijalankan lagi dengan profil yang sama.
@@ -68,13 +89,8 @@ wrap_browser_process_handler! {
             _current_directory: Option<&CefString>,
         ) -> i32 {
             let url = command_line.and_then(|line| switch_value(line, "url"));
-            open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
+            open_window(&self.config, &self.client, &self.context, url.as_deref().unwrap_or(&self.config.start_url));
             1
-        }
-
-        fn default_request_context_handler(&self) -> Option<RequestContextHandler> {
-            let (_, handler) = self.config.companion.as_ref()?;
-            Some(bridge::new_handler(handler.clone()))
         }
 
         // Dipakai untuk tab dan jendela yang dibuat dari UI Chromium.
@@ -100,6 +116,7 @@ wrap_life_span_handler! {
     struct LincahLifeSpan {
         open: Arc<AtomicUsize>,
         quitting: Cell<bool>,
+        context: BridgeContext,
     }
 
     impl LifeSpanHandler {
@@ -109,13 +126,14 @@ wrap_life_span_handler! {
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
             if self.open.fetch_sub(1, Ordering::Relaxed) == 1 && !self.quitting.replace(true) {
+                self.context.take();
                 quit_message_loop();
             }
         }
     }
 }
 
-fn open_window(config: &Config, client: &Client, url: &str) {
+fn open_window(config: &Config, client: &Client, context: &BridgeContext, url: &str) {
     let window_info = WindowInfo {
         runtime_style: RuntimeStyle::CHROME,
         ..Default::default()
@@ -129,7 +147,7 @@ fn open_window(config: &Config, client: &Client, url: &str) {
         Some(&url.into()),
         Some(&BrowserSettings::default()),
         None,
-        None,
+        context.borrow_mut().as_mut(),
     );
     if created != 1 {
         config.log_error("jendela browser gagal dibuat");

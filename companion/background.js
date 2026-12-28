@@ -117,8 +117,15 @@ async function trimMemory() {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message === "dirty" && sender.tab) chrome.storage.session.set({ [dirtyKey(sender.tab.id)]: 1 });
-  if (message === "sync" && !sender.tab?.url?.startsWith("http")) {
-    configure().then(sync).then(() => reply(true));
+  // Sisanya hanya untuk halaman ekstensi ini. Hanya service worker yang pasti
+  // tersambung ke jembatan, dari jendela mana pun halaman itu dibuka.
+  if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return;
+  if (message.call) {
+    call(message.call, message.body).then((result) => reply({ result }), (e) => reply({ error: e.message }));
+    return true;
+  }
+  if (message === "sync") {
+    configure().then(sync).then(() => reply(true), (e) => reply({ error: e.message }));
     return true;
   }
 });

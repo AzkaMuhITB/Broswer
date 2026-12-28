@@ -1,4 +1,8 @@
-import { call } from "./bridge.js";
+async function call(path, body) {
+  const { result, error } = await chrome.runtime.sendMessage({ call: path, body });
+  if (error) throw new Error(error);
+  return result;
+}
 
 const $ = (id) => document.getElementById(id);
 const add = (parent, tag, text) => {

@@ -56,8 +56,7 @@ def check_bridge(ev, app):
     b = Browser(app, profile)
     try:
         t = companion(b)
-        ev["dari_ekstensi"] = b.js(t, """fetch("https://lincah.internal/config", {method: "POST", body: "{}"})
-            .then(async r => [r.status, await r.json()])""")
+        ev["dari_ekstensi"] = b.js(t, "chrome.runtime.sendMessage({call: 'config'})")
         ev["ekstensi"] = b.js(t, "chrome.management ? null : [chrome.runtime.id, chrome.runtime.getManifest().version]")
         # Halaman web: kirim diam-diam, baca, dan sebagai navigasi.
         web = b.goto(f"http://localhost:{WEB}/p.html")
@@ -66,7 +65,7 @@ def check_bridge(ev, app):
         nav = b.goto("https://lincah.internal/config", 3)
         ev["navigasi"] = b.js(nav, "document.documentElement.innerText.slice(0, 200)")
         web_blocked = all("sync" not in x for x in [*ev["dari_web"], ev["navigasi"]])
-        return ev["dari_ekstensi"] == [200, {"sync": False, "memory": False}] and web_blocked
+        return ev["dari_ekstensi"] == {"result": {"sync": False, "memory": False}} and web_blocked
     finally:
         close(b, profile, "jembatan")
 
