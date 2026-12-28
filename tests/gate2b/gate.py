@@ -85,7 +85,10 @@ def prefs(b, values=None):
 @gate("identitas")
 def check_identity(ev, app):
     """Task Manager memakai FileDescription dan ikon dari berkas program."""
+    import ctypes
     import win32api, win32con, win32gui
+    class_icon = ctypes.windll.user32.GetClassLongPtrW
+    class_icon.argtypes, class_icon.restype = (ctypes.c_void_p, ctypes.c_int), ctypes.c_size_t
     profile = new_profile()
     b = Browser(app, profile)
     try:
@@ -98,7 +101,7 @@ def check_identity(ev, app):
             import win32process
             if win32gui.IsWindowVisible(h) and win32process.GetWindowThreadProcessId(h)[1] in pids and win32gui.GetWindowText(h):
                 # Seperti taskbar: ikon jendela, lalu ikon kelasnya.
-                icon = win32gui.SendMessage(h, win32con.WM_GETICON, win32con.ICON_BIG, 0) or win32api.GetClassLong(h, win32con.GCL_HICON)
+                icon = win32gui.SendMessage(h, win32con.WM_GETICON, win32con.ICON_BIG, 0) or class_icon(h, win32con.GCL_HICON)
                 found.append((win32gui.GetWindowText(h), icon))
         win32gui.EnumWindows(visit, None)
         ev["jendela"] = [t for t, _ in found]
