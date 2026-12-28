@@ -91,6 +91,10 @@ YouTube menolak memutar video di mesin CI ("Sign in to confirm you're not a bot"
 
 CEF hanya memanggil handler jembatan untuk profil yang punya context dengan handler. Dulu hanya profil "Default" yang punya, sehingga di profil lain sinkronisasi, manajer memori, mode Lite, dan impor mati. Sekarang `chromium-integration/src/profiles.rs` menyambungkan tiap profil saat jendela pertamanya terbuka dan melepasnya saat jendela terakhirnya tertutup. Keadaan sinkronisasi terpisah per profil; setelan hemat RAM dan mode Lite berlaku untuk semua profil. Broswer mulai di profil yang terakhir dipakai.
 
+## Service worker lama setelah pembaruan
+
+Chromium menyimpan service worker ekstensi per alamat. Pada profil yang pernah memakai versi lama, `background.js` yang lama tetap berjalan walau berkas dan nomor versinya sudah baru, sehingga impor, mode Lite, dan perbaikan manajer memori tidak pernah aktif. `packaging/package.ps1` sekarang menamai berkasnya menurut isinya (`background-<hash>.js`). Dijaga oleh gate `pembaruan`.
+
 ## Impor dari Chrome
 
 Tombol di halaman pengaturan menyalin bookmark dari profil Chrome di komputer yang sama (`Bookmarks` dan `AccountBookmarks`) dan menampilkan ekstensi Web Store yang belum terpasang. Sekali jalan, bukan sinkronisasi. Bookmark dengan judul dan alamat sama di folder yang sama dilewati, jadi impor bisa diulang. Kata sandi dan riwayat tidak dibaca. Kodenya di `crates/broswer/src/import.rs`.

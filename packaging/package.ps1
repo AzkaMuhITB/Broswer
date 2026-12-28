@@ -38,6 +38,15 @@ if ($info.FileDescription -ne "Broswer") { throw "identitas broswer.exe tidak te
 
 Copy-Item "target/release/broswer.dll" "$Out/broswer.dll"
 Copy-Item "companion" "$Out/companion" -Recurse
+# Chromium menyimpan service worker per alamat dan tidak memuat ulang isinya
+# walau nomor versi ekstensinya naik. Nama yang mengikuti isi memaksanya diganti.
+$scripts = Get-ChildItem "$Out/companion" -Filter *.js | Sort-Object Name | Get-FileHash -Algorithm SHA256
+$bytes = [Text.Encoding]::ASCII.GetBytes(($scripts.Hash -join ""))
+$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 12).ToLower()
+Rename-Item "$Out/companion/background.js" "background-$hash.js"
+$manifest = Get-Content "$Out/companion/manifest.json" -Raw
+if (-not $manifest.Contains('"background.js"')) { throw "service worker tidak ditemukan di manifest pendamping" }
+Set-Content "$Out/companion/manifest.json" $manifest.Replace('"background.js"', "`"background-$hash.js`"") -NoNewline -Encoding utf8NoBOM
 Copy-Item "packaging/broswer.exe.manifest" "$Out/broswer.exe.manifest"
 Copy-Item "packaging/CEF-LICENSE.txt" "$Out/CEF-LICENSE.txt"
 foreach ($f in "libcef.dll", "resources.pak", "icudtl.dat", "CREDITS.html", "CEF-LICENSE.txt", "companion/manifest.json") {

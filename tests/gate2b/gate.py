@@ -378,6 +378,38 @@ def check_only_profile_3(ev, app):
         close(b, profile, "hanya profile 3")
 
 
+@gate("pembaruan")
+def check_update(ev, app):
+    """Profil yang pernah memakai versi lama harus memakai service worker baru setelah diperbarui."""
+    folder = pathlib.Path(app).resolve().parent / "companion"
+    kept = new_profile() / "companion"
+    shutil.copytree(folder, kept)
+    profile = new_profile()
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        ev["service_worker"] = manifest["background"]["service_worker"]
+        for name, version in (("background.js", "0.1.0"), (ev["service_worker"], None)):
+            if version:  # tiruan versi pertama: menerima pesan, tetapi tidak mengenal `call`
+                manifest["background"]["service_worker"], manifest["version"] = name, version
+                (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                (folder / name).write_text("chrome.runtime.onMessage.addListener(() => {});", encoding="utf-8")
+            else:
+                shutil.rmtree(folder)
+                shutil.copytree(kept, folder)
+            b = Browser(app, profile)
+            try:
+                t = companion(b)
+                time.sleep(2)
+                ev["lama" if version else "baru"] = b.js(
+                    t, "chrome.runtime.sendMessage({call: 'config'}).then(r => r ?? null)")
+            finally:
+                close(b, profile, "pembaruan")
+        return ev["lama"] is None and ev["baru"] == {"result": {"sync": False, "memory": True}}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.copytree(kept, folder)
+
+
 @gate("lepas_tab")
 def check_discard(ev, app, chrome):
     first = ["--no-first-run", "--no-default-browser-check"]
@@ -433,6 +465,7 @@ def main():
     check_lite(app)
     check_second_profile(app)
     check_only_profile_3(app)
+    check_update(app)
     check_discard(app, chrome)
     (OUT / "gate2b.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():
