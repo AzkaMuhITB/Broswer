@@ -8,6 +8,20 @@ permissions:
   contents: read
   actions: read
 jobs:
+  # Memeriksa secret PEMBARUAN_KUNCI; hanya kunci publiknya yang dicetak.
+  kunci:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        env:
+          PEMBARUAN_KUNCI: ${{ secrets.PEMBARUAN_KUNCI }}
+        run: |
+          ./packaging/kunci.ps1
+          New-Item -ItemType Directory app/companion | Out-Null
+          Copy-Item companion/manifest.json app/companion
+          ./packaging/rilis.ps1 -App app -Out keluar
   periksa:
     runs-on: windows-latest
     timeout-minutes: 10
