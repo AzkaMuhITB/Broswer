@@ -586,9 +586,14 @@ def check_passwords(ev, app):
         return next(iter(Desktop(backend="uia").windows(class_name="Credential Dialog Xaml Host")), None)
 
     def answer(accept=True):
-        d = dialog()
-        if not d:
+        """Selama dialognya terbuka browser tidak menjawab apa pun, jadi ditunggu dari luar."""
+        for _ in range(20):
+            time.sleep(0.5)
+            if d := dialog():
+                break
+        else:
             return
+        time.sleep(1)
         ev["dialog"].append([c.window_text() for c in d.descendants() if "passwords" in c.window_text()][:1])
         if accept:
             field = d.descendants(control_type="Edit")[0]
@@ -599,12 +604,12 @@ def check_passwords(ev, app):
 
     def sync(b, t, accept=True):
         b.js(t, "document.getElementById('passwords').click()")
-        for _ in range(60):
+        answer(accept)
+        for _ in range(30):
             time.sleep(1)
             text = b.js(t, "document.getElementById('passwordStatus').textContent + document.getElementById('error').textContent")
             if text and not text.startswith("Menunggu"):
                 return text
-            answer(accept)
         shot("2b_sandi_macet")
         return "terlalu lama: " + text
 
@@ -614,12 +619,12 @@ def check_passwords(ev, app):
         time.sleep(3)
         b.js(t, f"""void {api}.getSavedPasswordList().then(l => {api}.requestCredentialsDetails(l.map(e => e.id))).then(
             l => window.isi = l.map(e => [e.affiliatedDomains[0].signonRealm, e.username, e.password]).sort(), e => window.isi = String(e))""")
+        answer()
         for _ in range(20):
             time.sleep(1)
             found = b.js(t, "window.isi ?? null")
             if found is not None:
                 return t, found
-            answer()
         return t, "tidak terbaca"
 
     add = lambda url, name, password: (f"{api}.addPassword({{url: '{url}', username: '{name}', password: '{password}',"  # noqa: E731
