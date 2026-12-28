@@ -115,7 +115,7 @@ jobs:
   # RAM di situs sungguhan dengan mode Lite mati dan menyala.
   lite:
     needs: windows
-    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[tanpa-ram]') }}
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:

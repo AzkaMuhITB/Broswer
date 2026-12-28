@@ -85,12 +85,16 @@ $("setup").addEventListener("submit", (event) => {
     $("passphrase").value = "";
   });
 });
-async function showImport() {
-  const profiles = await call("import/profiles");
+async function showImport(path = "") {
+  const profiles = await call("import/profiles", path);
   $("noChrome").hidden = profiles.length > 0;
+  if (!profiles.length) $("other").open = true;
   $("profile").disabled = $("importNow").hidden = !profiles.length;
-  $("profile").replaceChildren(...profiles.map((p) => new Option(`${p.name} (${p.bookmarks} bookmark)`, p.id)));
+  $("profile").replaceChildren(...profiles.map((p) =>
+    new Option(`${p.browser}: ${p.name} (${p.bookmarks} bookmark)`, JSON.stringify([p.folder, p.id]))));
 }
+
+$("findPath").addEventListener("click", () => run(() => showImport($("path").value.trim())));
 
 /** Menggabungkan ke folder yang sudah ada, supaya impor ulang tidak menggandakan. */
 async function importInto(parentId, nodes, result) {
@@ -114,7 +118,7 @@ async function importInto(parentId, nodes, result) {
 }
 
 $("importNow").addEventListener("click", () => run(async () => {
-  const { bookmarks, extensions } = await call("import/load", $("profile").value);
+  const { bookmarks, extensions } = await call("import/load", JSON.parse($("profile").value));
   const result = { added: 0, skipped: 0, failed: 0 };
   const [tree] = await chrome.bookmarks.getTree();
   const root = (type, id) => tree.children.find((c) => c.folderType === type || c.id === id)?.id;
@@ -124,7 +128,7 @@ $("importNow").addEventListener("click", () => run(async () => {
   $("imported").textContent = `${result.added} bookmark disalin, ${result.skipped} sudah ada`
     + (result.failed ? `, ${result.failed} gagal.` : ".");
   $("importExtensions").replaceChildren();
-  await showMissing($("importExtensions"), extensions, "Ekstensi Chrome yang belum ada di sini");
+  await showMissing($("importExtensions"), extensions, "Ekstensi yang belum ada di sini");
 }));
 
 const saveSettings = async (change) => call("settings/set", { ...(await call("settings/get")), ...change });

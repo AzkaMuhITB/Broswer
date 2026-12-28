@@ -131,11 +131,12 @@ fn answer(
             return Ok(json!(settings.values));
         }
         "import/profiles" => {
-            return Ok(json!(import::chrome_dir().map(|dir| import::profiles(&dir)).unwrap_or_default()));
+            let path: String = read(body)?;
+            return Ok(json!(if path.is_empty() { import::find() } else { import::find_in(&path)? }));
         }
         "import/load" => {
-            let dir = import::chrome_dir().ok_or("LOCALAPPDATA tidak tersedia")?;
-            return Ok(json!(import::load(&dir, &read::<String>(body)?)?));
+            let (folder, id): (PathBuf, String) = read(body)?;
+            return Ok(json!(import::load(&folder, &id)?));
         }
         _ => {}
     }
