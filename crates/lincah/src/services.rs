@@ -12,7 +12,10 @@ use memory_manager::{Policy, Tab, to_discard};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::vault::SystemVault;
+use crate::{
+    settings::{Settings, Values},
+    vault::SystemVault,
+};
 
 #[derive(Deserialize)]
 struct Enable {
@@ -27,47 +30,125 @@ struct Memory {
     free_ram: f64,
 }
 
-/// `""` untuk bawaan, atau `<tab hidup>,<detik menganggur>`.
+const PREF: &str = "pref:";
+
+/// `<tab hidup>,<detik menganggur>`, untuk pengujian.
 pub fn parse_policy(value: &str) -> Result<Policy, String> {
-    if value.is_empty() {
-        return Ok(Policy::default());
-    }
     let parse = || {
         let (keep, seconds) = value.split_once(',')?;
-        Some(Policy { keep: keep.parse().ok()?, idle_ms: seconds.parse::<u32>().ok()? as u64 * 1000 })
+        let idle_ms = u64::from(seconds.parse::<u32>().ok()?) * 1000;
+        Some(Policy { keep: keep.parse().ok()?, idle_ms, sites: Vec::new() })
     };
     parse().ok_or_else(|| format!("--memory-manager: '{value}' bukan <tab>,<detik>"))
 }
 
-pub fn handler(sync_dir: PathBuf, policy: Option<Policy>) -> Handler {
-    // Dibuka saat pertama dipakai supaya tidak menambah waktu startup.
-    let sync: Mutex<Option<Sync>> = Mutex::new(None);
-    Arc::new(move |path, body| {
-        if path == "memory/decide" {
-            let input: Memory = read(body)?;
-            let policy = policy.as_ref().ok_or("manajer memori tidak aktif")?;
-            return write(json!({ "discard": to_discard(&input.tabs, input.free_ram, policy) }));
+/// Preferensi browser yang ikut disinkronkan. Hanya kenyamanan: setelan
+/// keamanan dan privasi sengaja diatur sendiri di tiap perangkat.
+pub const SHARED_PREFS: [&str; 16] = [
+    "bookmark_bar.show_on_all_tabs",
+    "browser.enable_spellchecking",
+    "browser.show_forward_button",
+    "browser.show_home_button",
+    "browser.theme.color_scheme2",
+    "download.prompt_for_download",
+    "homepage",
+    "homepage_is_newtabpage",
+    "intl.selected_languages",
+    "session.restore_on_startup",
+    "side_panel.is_right_aligned",
+    "spellcheck.dictionaries",
+    "translate.enabled",
+    "webkit.webprefs.default_fixed_font_size",
+    "webkit.webprefs.default_font_size",
+    "webkit.webprefs.minimum_font_size",
+];
+
+/// Preferensi Chromium, sebagai JSON.
+pub trait Preferences: Send + std::marker::Sync {
+    fn read(&self, names: &[&str]) -> Result<Vec<(String, Value)>, String>;
+    fn write(&self, name: &str, value: &Value) -> Result<(), String>;
+}
+
+pub fn handler(
+    sync_dir: PathBuf,
+    settings: Settings,
+    policy: Option<Policy>,
+    prefs: Box<dyn Preferences>,
+) -> Handler {
+    let sync = Mutex::new(Sync::open(sync_dir, Box::new(SystemVault)));
+    let settings = Mutex::new(settings);
+    Arc::new(move |path, body| write(answer(path, body, &sync, &settings, &policy, &*prefs)?))
+}
+
+/// Satu putaran. Preferensi diurus di sini, sisanya oleh ekstensi pendamping.
+fn round(sync: &mut Sync, mut snapshot: Snapshot, prefs: &dyn Preferences) -> Result<Value, String> {
+    snapshot.values.retain(|key, _| !key.starts_with(PREF));
+    for (name, value) in prefs.read(&SHARED_PREFS)? {
+        snapshot.values.insert(format!("{PREF}{name}"), value);
+    }
+    let mut changes = sync.round(now(), snapshot)?;
+    let mut problems = Vec::new();
+    changes.values.retain(|change| {
+        let Some(name) = change.key.strip_prefix(PREF) else { return true };
+        // Nama dan nilai dari perangkat lain tidak dipercaya begitu saja.
+        if let Some(value) = change.value.as_ref().filter(|v| allowed(name, v)) {
+            problems.extend(prefs.write(name, value).err());
         }
-        let mut guard = sync.lock().map_err(|_| "sinkronisasi berhenti karena galat internal")?;
-        let sync = match &mut *guard {
-            Some(sync) => sync,
-            empty => empty.insert(Sync::open(sync_dir.clone(), Box::new(SystemVault))?),
-        };
-        write(match path {
-            "config" => json!({ "sync": sync.status().enabled, "memory": policy.is_some() }),
-            "sync/status" => json!({ "status": sync.status(), "suggestions": cloud_folders() }),
-            "sync/enable" => {
-                let input: Enable = read(body)?;
-                sync.enable(input.folder, input.passphrase, input.name)?;
-                json!({})
+        false
+    });
+    Ok(json!({ "ops": changes.ops, "values": changes.values, "problems": problems }))
+}
+
+fn allowed(name: &str, value: &Value) -> bool {
+    let url = value.as_str().unwrap_or_default();
+    let web = url.is_empty() || url.starts_with("https://") || url.starts_with("http://");
+    SHARED_PREFS.contains(&name) && (name != "homepage" || web)
+}
+
+fn answer(
+    path: &str,
+    body: &[u8],
+    sync: &Mutex<Result<Sync, String>>,
+    settings: &Mutex<Settings>,
+    policy: &Option<Policy>,
+    prefs: &dyn Preferences,
+) -> Result<Value, String> {
+    const BROKEN: &str = "layanan berhenti karena galat internal";
+    let mut settings = settings.lock().map_err(|_| BROKEN)?;
+    match path {
+        "memory/decide" => {
+            let input: Memory = read(body)?;
+            if policy.is_none() && !settings.values.memory {
+                return Err("manajer memori tidak aktif".into());
             }
-            "sync/disable" => {
-                sync.disable()?;
-                json!({})
-            }
-            "sync/round" => json!({ "ops": sync.round(now(), read::<Snapshot>(body)?)? }),
-            _ => return Err(format!("jalur tidak dikenal: {path}")),
-        })
+            let policy = policy.clone().unwrap_or_else(|| settings.values.policy());
+            return Ok(json!({ "discard": to_discard(&input.tabs, input.free_ram, &policy) }));
+        }
+        "settings/get" => return Ok(json!(settings.values)),
+        "settings/set" => {
+            settings.update(read::<Values>(body)?)?;
+            return Ok(json!(settings.values));
+        }
+        _ => {}
+    }
+    let memory = policy.is_some() || settings.values.memory;
+    drop(settings); // sinkronisasi bisa lama; jangan menahan manajer memori
+    let mut guard = sync.lock().map_err(|_| BROKEN)?;
+    let sync = guard.as_mut().map_err(|e| e.clone())?;
+    Ok(match path {
+        "config" => json!({ "sync": sync.status().enabled, "memory": memory }),
+        "sync/status" => json!({ "status": sync.status(), "suggestions": cloud_folders() }),
+        "sync/enable" => {
+            let input: Enable = read(body)?;
+            sync.enable(input.folder, input.passphrase, input.name)?;
+            json!({})
+        }
+        "sync/disable" => {
+            sync.disable()?;
+            json!({})
+        }
+        "sync/round" => round(sync, read(body)?, prefs)?,
+        _ => return Err(format!("jalur tidak dikenal: {path}")),
     })
 }
 
@@ -103,20 +184,47 @@ mod tests {
 
     #[test]
     fn policy_switch_is_validated() {
-        assert_eq!(parse_policy("").unwrap().keep, 4);
         let p = parse_policy("2,30").unwrap();
         assert_eq!((p.keep, p.idle_ms), (2, 30_000));
-        assert!(parse_policy("2").is_err() && parse_policy("a,b").is_err());
+        assert!(parse_policy("").is_err() && parse_policy("2").is_err() && parse_policy("a,b").is_err());
+    }
+
+    #[derive(Clone, Default)]
+    struct Fake(Arc<Mutex<std::collections::BTreeMap<String, Value>>>);
+
+    impl Preferences for Fake {
+        fn read(&self, _: &[&str]) -> Result<Vec<(String, Value)>, String> {
+            Ok(self.0.lock().unwrap().clone().into_iter().collect())
+        }
+        fn write(&self, name: &str, value: &Value) -> Result<(), String> {
+            self.0.lock().unwrap().insert(name.into(), value.clone());
+            Ok(())
+        }
     }
 
     #[test]
-    fn memory_is_refused_unless_switched_on() {
-        let body = br#"{"free_ram":0.5,"tabs":[{"id":7,"active":false,"pinned":false,"audible":false,
-            "discarded":false,"dirty":false,"web":true,"idleMs":5000}]}"#;
-        let dir = std::env::temp_dir().join("lincah-tidak-dibuat");
-        assert!(handler(dir.clone(), None)("memory/decide", body).is_err());
-        let on = handler(dir, Some(Policy { keep: 0, idle_ms: 1 }));
-        assert_eq!(on("memory/decide", body).unwrap(), br#"{"discard":[7]}"#);
-        assert!(on("lain", b"{}").is_err());
+    fn memory_manager_follows_the_saved_setting() {
+        let dir = std::env::temp_dir().join(format!("lincah-layanan-{}", std::process::id()));
+        let (settings, _) = Settings::open(dir.join("settings.json"));
+        let handler = handler(dir.join("sync"), settings, None, Box::new(Fake::default()));
+        let call = |path: &str, body: &str| handler(path, body.as_bytes());
+        let tabs = r#"{"free_ram":0.5,"tabs":[{"id":7,"active":false,"pinned":false,"audible":false,
+            "discarded":false,"dirty":false,"web":true,"host":"a.test","idleMs":600000}]}"#;
+        assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[]}"#);
+        call("settings/set", r#"{"keep_tabs":0,"idle_minutes":5}"#).unwrap();
+        assert_eq!(call("memory/decide", tabs).unwrap(), br#"{"discard":[7]}"#);
+        call("settings/set", r#"{"memory":false}"#).unwrap();
+        assert!(call("memory/decide", tabs).is_err());
+        assert!(call("lain", "{}").is_err());
+        assert!(!Settings::open(dir.join("settings.json")).0.values.memory);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_harmless_homepages_are_accepted() {
+        assert!(allowed("homepage", &json!("https://a.test/")));
+        assert!(!allowed("homepage", &json!("javascript:alert(1)")));
+        assert!(!allowed("homepage", &json!("file:///C:/x.html")));
+        assert!(!allowed("safebrowsing.enabled", &json!(false)));
     }
 }

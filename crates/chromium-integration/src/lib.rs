@@ -11,6 +11,7 @@ mod prefs;
 use std::{io::Write, path::PathBuf};
 
 pub use bridge::Handler;
+pub use prefs::{read_profile_prefs, write_profile_pref};
 use cef::{args::Args, *};
 
 /// Tipe yang dibutuhkan titik masuk Windows.
@@ -26,16 +27,26 @@ pub struct Config {
     pub user_data_dir: PathBuf,
     /// Halaman yang dibuka bila tidak ada `--url`.
     pub start_url: String,
-    /// Melepas tab lama dari RAM lewat Memory Saver bawaan Chromium.
-    pub memory_saver: bool,
+    /// Pilihan hemat daya dan RAM bawaan Chromium. `None` berarti ikuti yang
+    /// sudah tersimpan, yaitu pilihan pengguna di chrome://settings/performance.
+    pub savers: Option<Savers>,
     /// Folder ekstensi pendamping dan kode yang menjawabnya.
     pub companion: Option<(PathBuf, Handler)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Savers {
+    /// Memory Saver: melepas tab yang lama tidak dipakai.
+    pub memory: bool,
+    /// Energy Saver setiap kali laptop tidak dicas, bukan hanya saat baterai
+    /// hampir habis.
+    pub on_battery: bool,
 }
 
 impl Config {
     /// Mencatat galat ke `app.log` di folder data. Aplikasi GUI Windows tidak
     /// punya stderr yang terlihat, dan log Chromium tidak bisa ditulisi dari sini.
-    pub(crate) fn log_error(&self, message: &str) {
+    pub fn log_error(&self, message: &str) {
         eprintln!("{message}");
         let file = std::fs::File::options()
             .create(true)

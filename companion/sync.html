@@ -1,21 +1,36 @@
 <!doctype html>
 <html lang="id">
 <meta charset="utf-8">
-<title>Sinkronisasi Lincah</title>
+<title>Pengaturan Lincah</title>
 <style>
   :root { color-scheme: light dark; }
   body { font: 15px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
   h1 { font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
   label { display: block; margin: 1rem 0 .25rem; font-weight: 600; }
-  input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+  input[type=checkbox] { width: auto; margin-right: .5rem; } input[type=number] { width: 6rem; }
   button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; cursor: pointer; }
   small { opacity: .75; } li { overflow-wrap: anywhere; }
   [role=alert] { color: light-dark(#b00020, #ff8a9a); }
 </style>
-<h1>Sinkronisasi</h1>
+<h1>Pengaturan Lincah</h1>
 <p role="alert" id="error"></p>
+<form id="memory">
+  <h2>Hemat RAM dan baterai</h2>
+  <label><input type="checkbox" id="on">Lepas tab yang menganggur dari RAM</label>
+  <small>Tab tetap ada dan dimuat lagi saat dibuka. Tab yang disematkan, bersuara, atau sedang kamu isi tidak dilepas.</small>
+  <label for="keep">Tab latar yang tetap hidup</label>
+  <input id="keep" type="number" min="0" max="100" required>
+  <label for="idle">Lepas setelah menganggur (menit)</label>
+  <input id="idle" type="number" min="1" max="1440" required>
+  <label for="sites">Situs yang selalu hidup, satu per baris</label>
+  <textarea id="sites" rows="6" spellcheck="false"></textarea>
+  <button>Simpan</button>
+  <p><small>Penghemat baterai dan Memory Saver Chromium ada di <a id="performance" href="#">Pengaturan &gt; Performa</a>.</small></p>
+</form>
+<h2>Sinkronisasi</h2>
 <form id="setup" hidden>
-  <p>Bookmark dan daftar tab terbuka disinkronkan lewat folder cloud milikmu, misalnya Google Drive atau OneDrive. Isinya dienkripsi sebelum ditulis.</p>
+  <p>Bookmark, daftar bacaan, pengaturan tampilan, daftar tab, dan daftar ekstensi disinkronkan lewat folder cloud milikmu, misalnya Google Drive atau OneDrive. Isinya dienkripsi sebelum ditulis. Riwayat dan kata sandi situs tidak ikut.</p>
   <label for="folder">Folder</label>
   <input id="folder" list="suggestions" required placeholder="C:\Users\kamu\OneDrive\Lincah">
   <datalist id="suggestions"></datalist>

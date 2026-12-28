@@ -2,6 +2,7 @@ import { call } from "./bridge.js";
 
 const ROOTS = { "bookmarks-bar": "bar", other: "other", mobile: "mobile" };
 const ROOT_IDS = { 1: "bar", 2: "other", 3: "mobile" }; // Chromium tanpa `folderType`
+const READ = "read:";
 const isWeb = (url) => /^https?:/.test(url ?? "");
 
 // --- Sinkronisasi ---
@@ -20,7 +21,24 @@ async function snapshot() {
   const tabs = (await chrome.tabs.query({}))
     .filter((t) => !t.incognito && isWeb(t.url))
     .map((t) => ({ title: t.title ?? "", url: t.url }));
-  return { bookmarks, tabs };
+  const extensions = (await chrome.management.getAll())
+    .filter((e) => e.type === "extension" && e.id !== chrome.runtime.id && e.installType === "normal")
+    .map((e) => ({ id: e.id, name: e.name }));
+  const values = {};
+  for (const { url, title, hasBeenRead } of await chrome.readingList.query({})) {
+    values[READ + url] = { title, read: hasBeenRead };
+  }
+  return { bookmarks, tabs, extensions, values };
+}
+
+async function applyValue({ key, value }) {
+  if (!key.startsWith(READ)) return;
+  const url = key.slice(READ.length);
+  if (!value) return chrome.readingList.removeEntry({ url });
+  if (!isWeb(url)) return;
+  const entry = { url, title: value.title, hasBeenRead: value.read };
+  const [now] = await chrome.readingList.query({ url });
+  await (now ? chrome.readingList.updateEntry(entry) : chrome.readingList.addEntry(entry));
 }
 
 async function apply(op) {
@@ -54,7 +72,11 @@ function sync() {
       // Tiap putaran mengisi folder satu tingkat lebih dalam. Batas ini hanya
       // pengaman; sisanya dilanjutkan pada jadwal berikutnya.
       for (let round = 0; round < 100; round++) {
-        const { ops } = await call("sync/round", await snapshot());
+        const { ops, values, problems } = await call("sync/round", await snapshot());
+        problems.forEach((p) => console.warn("pengaturan:", p));
+        for (const change of values) {
+          await applyValue(change).catch((e) => console.warn("daftar bacaan:", e.message));
+        }
         if (!ops.length) break;
         for (const op of ops) {
           // Satu perintah gagal (misalnya bookmark baru saja dihapus pengguna)
@@ -74,14 +96,17 @@ function sync() {
 }
 
 let timer;
-async function bookmarksChanged() {
+async function changed() {
   const { config } = await chrome.storage.session.get("config");
   if (!config?.sync || running) return; // perubahan dari kita sendiri
   clearTimeout(timer);
   timer = setTimeout(sync, 3000);
 }
 for (const event of ["onCreated", "onRemoved", "onChanged", "onMoved", "onChildrenReordered"]) {
-  chrome.bookmarks[event].addListener(bookmarksChanged);
+  chrome.bookmarks[event].addListener(changed);
+}
+for (const event of ["onEntryAdded", "onEntryRemoved", "onEntryUpdated"]) {
+  chrome.readingList[event].addListener(changed);
 }
 
 // --- Manajer memori ---
@@ -104,6 +129,7 @@ async function trimMemory() {
       discarded: t.discarded || t.status === "unloaded",
       dirty: dirtyKey(t.id) in dirty,
       web: isWeb(t.url),
+      host: isWeb(t.url) ? new URL(t.url).hostname : "",
       idleMs: Math.max(0, Math.round(Date.now() - (t.lastAccessed ?? Date.now()))),
     })),
   });
@@ -125,7 +151,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message === "sync") {
-    configure().then(sync).then(() => reply(true), (e) => reply({ error: e.message }));
+    configure().then((config) => config.sync && sync()).then(() => reply(true), (e) => reply({ error: e.message }));
     return true;
   }
 });

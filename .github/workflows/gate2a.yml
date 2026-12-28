@@ -81,3 +81,32 @@ jobs:
         with:
           name: hasil-gate
           path: results
+  # Tiap ulangan membandingkan semua browser di mesin yang sama.
+  banding:
+    needs: windows
+    if: ${{ !contains(github.event.head_commit.message, '[tanpa-ram]') }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tabs: [20, 50]
+        rep: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lincah-windows-x64
+          path: dist/Lincah
+      - shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: |
+          pip install --quiet psutil==7.* websocket-client==1.* pillow
+          python tests/banding/banding.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --tabs ${{ matrix.tabs }} --rep ${{ matrix.rep }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: banding-${{ matrix.tabs }}-${{ matrix.rep }}
+          path: results

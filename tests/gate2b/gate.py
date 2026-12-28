@@ -12,6 +12,8 @@ PASS = "kata sandi untuk uji"
 TREE = """chrome.bookmarks.getTree().then(([t]) => { const out = [];
   const walk = (n, d) => { out.push([d, n.title, n.url ?? null]); n.children?.forEach(c => walk(c, d + 1)); };
   t.children.forEach(c => walk(c, 0)); return out; })"""
+PREFS = {"bookmark_bar.show_on_all_tabs": True, "webkit.webprefs.default_font_size": 21, "homepage": "https://beranda.test/"}
+READ = "chrome.readingList.query({}).then(l => l.map(e => [e.url, e.title, e.hasBeenRead]))"
 report = {}
 
 
@@ -65,9 +67,19 @@ def check_bridge(ev, app):
         nav = b.goto("https://lincah.internal/config", 3)
         ev["navigasi"] = b.js(nav, "document.documentElement.innerText.slice(0, 200)")
         web_blocked = all("sync" not in x for x in [*ev["dari_web"], ev["navigasi"]])
-        return ev["dari_ekstensi"] == {"result": {"sync": False, "memory": False}} and web_blocked
+        return ev["dari_ekstensi"] == {"result": {"sync": False, "memory": True}} and web_blocked
     finally:
         close(b, profile, "jembatan")
+
+
+def prefs(b, values=None):
+    """Mengatur bila diberi nilai, lalu membaca balik."""
+    t = b.new_tab("chrome://settings/")
+    time.sleep(3)
+    script = f"""(async () => {{ const s = chrome.settingsPrivate, v = {json.dumps(values)}, out = {{}};
+        for (const k of {json.dumps(list(PREFS))}) {{ if (v) await s.setPref(k, v[k]); out[k] = (await s.getPref(k)).value; }}
+        return out; }})()"""
+    return b.js(t, script)
 
 
 def enable(b, folder, name, passphrase):
@@ -89,6 +101,8 @@ def check_sync(ev, app):
             const f = await c({parentId: "1", title: "Kerja"}); const g = await c({parentId: f.id, title: "Dalam"});
             await c({parentId: g.id, title: "jauh", url: "https://jauh.test/"});
             await c({parentId: "1", title: "rahasiaku", url: "https://rahasiaku.test/"}); })()""")
+        ev["setelan_a"] = prefs(b, PREFS)
+        b.js(t, "chrome.readingList.addEntry({url: 'https://baca.test/', title: 'bacaanku', hasBeenRead: false})")
         t = enable(b, cloud, "A", PASS)
         ev["ringkasan_a"] = b.js(t, "document.body.innerText")
         shot("2b_halaman_sinkronisasi")
@@ -97,7 +111,7 @@ def check_sync(ev, app):
         close(b, pa, "A")
     files = list(cloud.iterdir())
     ev["berkas"] = [(f.name, f.stat().st_size) for f in files]
-    ev["bocor_di_folder"] = any(b"rahasiaku" in f.read_bytes() for f in files)
+    ev["bocor_di_folder"] = any(word in f.read_bytes() for f in files for word in (b"rahasiaku", b"bacaanku", b"beranda.test"))
     ev["sandi_bocor_di_profil"] = PASS.encode() in (pa / "Lincah Sync" / "state.json").read_bytes()
 
     b = Browser(app, pb)
@@ -107,10 +121,13 @@ def check_sync(ev, app):
         t = enable(b, cloud, "B", PASS)
         ev["galat_b"] = b.js(t, "document.getElementById('error').textContent")
         ev["sampai_di_b"] = b.js(t, TREE) == first
+        ev["bacaan_b"] = b.js(t, READ)
+        ev["setelan_b"] = prefs(b)
         # Tanpa menekan tombol: perubahan harus terkirim sendiri.
         b.js(t, """(async () => { const [r] = await chrome.bookmarks.search({title: "rahasiaku"});
             await chrome.bookmarks.update(r.id, {title: "diubah B"}); await chrome.bookmarks.move(r.id, {parentId: "1", index: 0});
             const [j] = await chrome.bookmarks.search({title: "jauh"}); await chrome.bookmarks.remove(j.id); })()""")
+        b.js(t, "chrome.readingList.updateEntry({url: 'https://baca.test/', hasBeenRead: true})")
         time.sleep(7)
         second = b.js(t, TREE)
     finally:
@@ -122,10 +139,13 @@ def check_sync(ev, app):
         time.sleep(5)
         t = companion(b)
         ev["pohon_a"], ev["pohon_b"] = b.js(t, TREE), second
+        ev["bacaan_a"] = b.js(t, READ)
         ev["galat_a"] = b.js(t, "document.getElementById('error').textContent")
     finally:
         close(b, pa, "A2")
     return (ev["sampai_di_b"] and "kata sandi salah" in ev["sandi_salah"] and ev["pohon_a"] == second and second != first
+            and ev["setelan_a"] == ev["setelan_b"] == PREFS and ev["bacaan_b"] == [["https://baca.test/", "bacaanku", False]]
+            and ev["bacaan_a"] == [["https://baca.test/", "bacaanku", True]]
             and not (ev["bocor_di_folder"] or ev["sandi_bocor_di_profil"] or ev["galat_a"] or ev["galat_b"]))
 
 

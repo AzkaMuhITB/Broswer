@@ -65,8 +65,8 @@ wrap_browser_process_handler! {
 
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
-            if let Err(error) = prefs::set_memory_saver(self.config.memory_saver) {
-                self.config.log_error(&format!("Memory Saver tidak dapat diatur: {error}"));
+            if let Some(Err(error)) = self.config.savers.map(prefs::set_savers) {
+                self.config.log_error(&format!("hemat daya tidak dapat diatur: {error}"));
             }
             if let Some((_, handler)) = &self.config.companion {
                 let shared = request_context_cef_create_context_shared(

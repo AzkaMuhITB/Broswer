@@ -1,0 +1,89 @@
+//! Pengaturan Lincah sendiri. Pengaturan browser lain ada di Chromium.
+
+use std::{fs, path::PathBuf};
+
+use memory_manager::Policy;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct Values {
+    /// Melepas tab yang menganggur dari RAM.
+    pub memory: bool,
+    pub keep_tabs: usize,
+    pub idle_minutes: u32,
+    pub keep_sites: Vec<String>,
+}
+
+impl Default for Values {
+    fn default() -> Self {
+        // Rapat daring tidak selalu bersuara, dan melepasnya memutus panggilan.
+        let calls = ["meet.google.com", "zoom.us", "teams.microsoft.com", "teams.live.com", "discord.com", "web.whatsapp.com"];
+        Self { memory: true, keep_tabs: 4, idle_minutes: 5, keep_sites: calls.map(Into::into).into() }
+    }
+}
+
+impl Values {
+    pub fn policy(&self) -> Policy {
+        Policy { keep: self.keep_tabs, idle_ms: u64::from(self.idle_minutes) * 60_000, sites: self.keep_sites.clone() }
+    }
+
+    /// Merapikan masukan pengguna: alamat lengkap menjadi nama host.
+    fn clean(mut self) -> Self {
+        self.idle_minutes = self.idle_minutes.clamp(1, 24 * 60);
+        self.keep_tabs = self.keep_tabs.min(100);
+        for site in &mut self.keep_sites {
+            let host = site.trim().to_lowercase();
+            let host = host.split_once("://").map_or(host.as_str(), |(_, rest)| rest);
+            let host = host.split(['/', ':', '?', '#']).next().unwrap_or_default();
+            *site = host.trim_start_matches("www.").into();
+        }
+        self.keep_sites.retain(|s| !s.is_empty());
+        self.keep_sites.sort();
+        self.keep_sites.dedup();
+        self
+    }
+}
+
+pub struct Settings {
+    path: PathBuf,
+    pub values: Values,
+}
+
+impl Settings {
+    /// `true` bila belum pernah disimpan. Berkas rusak diganti nilai bawaan.
+    pub fn open(path: PathBuf) -> (Self, bool) {
+        let saved = fs::read(&path).ok().and_then(|text| serde_json::from_slice(&text).ok());
+        let first_run = saved.is_none();
+        (Self { path, values: saved.unwrap_or_default() }, first_run)
+    }
+
+    pub fn update(&mut self, values: Values) -> Result<(), String> {
+        self.values = values.clean();
+        self.save()
+    }
+
+    pub fn save(&mut self) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(&self.values).map_err(|e| e.to_string())?;
+        let write = || {
+            fs::create_dir_all(self.path.parent().expect("di dalam folder profil"))?;
+            let temp = self.path.with_extension("tmp");
+            fs::write(&temp, json)?;
+            fs::rename(temp, &self.path)
+        };
+        write().map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_input_becomes_plain_hosts() {
+        let sites = ["https://www.Contoh.com/a?b", " contoh.com ", "", "mail.test:8080"].map(Into::into).into();
+        let v = Values { keep_sites: sites, idle_minutes: 0, ..Values::default() }.clean();
+        assert_eq!(v.keep_sites, ["contoh.com", "mail.test"]);
+        assert_eq!(v.idle_minutes, 1);
+    }
+}
