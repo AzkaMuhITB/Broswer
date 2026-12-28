@@ -62,3 +62,20 @@ Batasan: jam perangkat yang meleset jauh bisa membuat perubahan yang salah menan
 
 - `cargo test`: 300 riwayat acak pada tiga perangkat harus berakhir identik.
 - `tests/gate2b/gate.py`: aplikasi asli di Windows, yaitu penolakan akses dari halaman web, sinkron dua profil, dan 20 tab sebelum dan sesudah dilepas.
+
+## Hasil di Windows (28 Desember 2026)
+
+Commit `80d9227`, [run 52227368851](https://github.com/AzkaMuhITB/Broswer/actions/runs/52227368851). Sinkronisasi, jembatan, dan pelepasan tab lulus.
+
+Uji 20 tab memakai batas yang dipendekkan (`--memory-manager=4,20`): 15 tab dilepas, tab berisi isian tetap hidup, dan tab yang dilepas termuat lagi saat dibuka.
+
+| Keadaan | USS | Commit |
+|---|---|---|
+| Lincah, 12 detik setelah 20 tab dibuka | 1.208 MB | 1.428 MB |
+| Lincah, didiamkan ±110 detik, tidak ada tab dilepas (3 run sebelumnya) | 891-901 MB | 1.123-1.151 MB |
+| Lincah, didiamkan ±110 detik, 15 tab dilepas | 427 MB | 480 MB |
+| Chrome 159, 12 detik setelah 20 tab dibuka | 1.267 MB | 1.512 MB |
+
+Pembanding yang adil adalah baris kedua: RAM turun sendiri saat browser didiamkan. Penghematan dari pelepasan tab sekitar 52%. Chrome belum diukur setelah didiamkan atau dengan Memory Saver-nya sudah bekerja, jadi angka 427 dan 1.267 tidak boleh dibandingkan langsung. Halamannya halaman uji lokal, sekali ukur.
+
+Jebakan binding `cef`: `on_before_resource_load` bawaannya CANCEL. Setiap `ResourceRequestHandler` harus menimpanya dengan `ReturnValue::CONTINUE`.
