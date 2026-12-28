@@ -82,6 +82,19 @@ def prefs(b, values=None):
     return b.js(t, script)
 
 
+@gate("mesin")
+def check_engine(ev, app):
+    """Yang berjalan benar-benar mesin di packaging/mesin.json."""
+    pin = json.loads((pathlib.Path(__file__).parents[2] / "packaging" / "mesin.json").read_text(encoding="utf-8"))
+    profile = new_profile()
+    b = Browser(app, profile)
+    try:
+        ev["berjalan"], ev["diminta"] = b.version["Browser"], pin["chromium"]
+        return ev["berjalan"].split("/")[1] == ev["diminta"]
+    finally:
+        close(b, profile, "mesin")
+
+
 @gate("identitas")
 def check_identity(ev, app):
     """Task Manager memakai FileDescription dan ikon dari berkas program."""
@@ -247,6 +260,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     serve()
     app = a.app.resolve()
+    check_engine(app)
     check_identity(app)
     check_bridge(app)
     check_sync(app)
