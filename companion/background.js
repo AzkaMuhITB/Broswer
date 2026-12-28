@@ -164,7 +164,12 @@ chrome.tabs.onRemoved.addListener((id) => chrome.storage.session.remove(dirtyKey
 
 // --- Jadwal ---
 
-async function configure() {
+// Bergiliran: penerapan saat mulai bisa bersamaan dengan pengguna menekan
+// Simpan, dan yang membawa setelan lama tidak boleh selesai belakangan.
+let queue = Promise.resolve();
+const configure = () => (queue = queue.catch(() => {}).then(applySettings));
+
+async function applySettings() {
   const config = await call("config");
   const settings = await call("settings/get");
   await chrome.storage.session.set({ config });

@@ -66,6 +66,25 @@ Perangkat yang baru bergabung mengikuti pengaturan yang sudah ada, bukan menimpa
 
 Mati secara bawaan. Situs tetap dimuat langsung dari server aslinya; tidak ada server perantara, karena perantara bisa membaca halaman dan login pengguna. Di browser, `companion/lite.js` memblokir domain iklan dan pelacak dari daftar pendek yang ditulis sendiri, dan mengirim `Save-Data: on` supaya situs yang mendukung mengirim gambar lebih kecil. `lite-page.js` dan `lite-page.css` menahan video otomatis dan animasi. Situs yang rusak bisa dikecualikan lewat klik kanan. Daftarnya jauh lebih pendek daripada daftar uBlock Origin.
 
+[Run 52261745655](https://github.com/AzkaMuhITB/Broswer/actions/runs/52261745655), `tests/banding/lite.py`: satu situs per browser, profil baru, 25 detik setelah dibuka, tiga ulangan, median USS seluruh Broswer. Tanpa login.
+
+| Situs | Biasa | Mode Lite |
+|---|---|---|
+| liputan6.com | 1.488 MB | 385 MB |
+| detik.com | 1.201 MB | 673 MB (dua ulangan) |
+| tribunnews.com | 999 MB | 429 MB |
+| kompas.com | 882 MB | 572 MB |
+| theguardian.com | 722 MB | 429 MB |
+| edition.cnn.com | 473 MB | 463 MB |
+| Google, hasil pencarian | 353 MB | 315 MB |
+| Wikipedia | 354 MB | 363 MB |
+| instagram.com, halaman login | 316 MB | 319 MB |
+| x.com, halaman login | 381 MB | 388 MB |
+| open.spotify.com | 547 MB | 586 MB |
+| youtube.com | 555 MB | 563 MB |
+
+YouTube menolak memutar video di mesin CI ("Sign in to confirm you're not a bot"), jadi angkanya bukan angka saat menonton. Di Spotify, `requestMediaKeySystemAccess('com.widevine.alpha')` ditolak dan AAC tidak didukung: lagunya tidak bisa diputar.
+
 ## Profil tambahan
 
 CEF hanya memanggil handler jembatan untuk profil yang punya context dengan handler. Dulu hanya profil "Default" yang punya, sehingga di profil lain sinkronisasi, manajer memori, mode Lite, dan impor mati. Sekarang `chromium-integration/src/profiles.rs` menyambungkan tiap profil saat jendela pertamanya terbuka dan melepasnya saat jendela terakhirnya tertutup. Keadaan sinkronisasi terpisah per profil; setelan hemat RAM dan mode Lite berlaku untuk semua profil. Broswer mulai di profil yang terakhir dipakai.

@@ -309,10 +309,10 @@ def check_second_profile(ev, app):
     try:
         main = companion(b)
         old = {p["id"] for p in b.pages()}
-        for name in ("You", "Kedua"):  # tombol avatar, lalu profil di menunya
+        for name in ("Utama", "Kedua"):  # tombol avatar, lalu profil di menunya
             buttons = uia_buttons(b)
             ev[f"tombol_{name}"] = sorted({n for n, _ in buttons if n})[:60]
-            next(c for n, c in buttons if n == name or (name != "You" and name in n)).click_input()
+            next(c for n, c in buttons if name in n).click_input()
             time.sleep(4)
         time.sleep(5)
         fresh = [p for p in b.pages() if p["id"] not in old]
