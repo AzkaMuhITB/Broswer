@@ -40,10 +40,10 @@ wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
             if let Err(error) = prefs::set_memory_saver(self.config.memory_saver) {
-                eprintln!("Memory Saver tidak dapat diatur: {error}");
+                self.config.log_error(&format!("Memory Saver tidak dapat diatur: {error}"));
             }
             let url = command_line_get_global().and_then(|line| switch_value(&line, "url"));
-            open_window(&self.client, url.as_deref().unwrap_or(&self.config.start_url));
+            open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
         }
 
         // Aplikasi dijalankan lagi dengan profil yang sama.
@@ -53,7 +53,7 @@ wrap_browser_process_handler! {
             _current_directory: Option<&CefString>,
         ) -> i32 {
             let url = command_line.and_then(|line| switch_value(line, "url"));
-            open_window(&self.client, url.as_deref().unwrap_or(&self.config.start_url));
+            open_window(&self.config, &self.client, url.as_deref().unwrap_or(&self.config.start_url));
             1
         }
 
@@ -95,7 +95,7 @@ wrap_life_span_handler! {
     }
 }
 
-fn open_window(client: &Client, url: &str) {
+fn open_window(config: &Config, client: &Client, url: &str) {
     let window_info = WindowInfo {
         runtime_style: RuntimeStyle::CHROME,
         ..Default::default()
@@ -112,6 +112,6 @@ fn open_window(client: &Client, url: &str) {
         None,
     );
     if created != 1 {
-        eprintln!("jendela browser gagal dibuat");
+        config.log_error("jendela browser gagal dibuat");
     }
 }

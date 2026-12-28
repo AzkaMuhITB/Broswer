@@ -56,7 +56,8 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: |
           pip install --quiet psutil==7.* websocket-client==1.* pillow pywinauto pywin32
-          python tests/gate2a/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe"
+          # "[tanpa-ram]" di pesan commit melewati benchmark saat mendiagnosis.
+          python tests/gate2a/gate.py --app dist/Lincah/lincah.exe --chrome "C:\Program Files\Google\Chrome\Application\chrome.exe" --reps ${{ contains(github.event.head_commit.message, '[tanpa-ram]') && 0 || 3 }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

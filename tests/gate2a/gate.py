@@ -258,7 +258,8 @@ def check_restart(app, profile):
     finally:
         b.close()
     ok = saver == 2 and any(e[0] == EXT_ID and e[1] == "ENABLED" for e in exts)
-    return ("lulus" if ok else "gagal"), {"memory_saver_state": saver, "ekstensi": exts}
+    return ("lulus" if ok else "gagal"), {
+        "memory_saver_state": saver, "performance_tuning": state.get("performance_tuning"), "ekstensi": exts}
 
 
 def memory(b):
@@ -347,12 +348,12 @@ def main():
         if b:
             b.close()
             report["keluar"] = {"status": "lulus" if b.clean_exit else "gagal", "bukti": {}}
-        log = profile / "lincah.log"
-        if log.exists():
-            shutil.copy(log, OUT / "lincah.log")
-            print("== lincah.log\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:], flush=True)
+        for log in (p for p in (profile / "lincah.log", profile / "app.log") if p.exists()):
+            shutil.copy(log, OUT / log.name)
+            print(f"== {log.name}\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:], flush=True)
     if report["start"]["status"] == "lulus":
         check_restart(app, profile)
+    if report["start"]["status"] == "lulus" and a.reps:
         check_ram(app, chrome, [1, 5, 10, 20], a.reps)
     (OUT / "gate.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     for k, v in report.items():

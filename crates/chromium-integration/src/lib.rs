@@ -7,7 +7,7 @@
 mod browser;
 mod prefs;
 
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 use cef::{args::Args, *};
 
@@ -26,6 +26,21 @@ pub struct Config {
     pub start_url: String,
     /// Melepas tab lama dari RAM lewat Memory Saver bawaan Chromium.
     pub memory_saver: bool,
+}
+
+impl Config {
+    /// Mencatat galat ke `app.log` di folder data. Aplikasi GUI Windows tidak
+    /// punya stderr yang terlihat, dan log Chromium tidak bisa ditulisi dari sini.
+    pub(crate) fn log_error(&self, message: &str) {
+        eprintln!("{message}");
+        let file = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.user_data_dir.join("app.log"));
+        if let Ok(mut file) = file {
+            let _ = writeln!(file, "{message}");
+        }
+    }
 }
 
 /// Menjalankan proses ini: proses anak Chromium atau proses browser.
