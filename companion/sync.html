@@ -12,8 +12,10 @@
   button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; cursor: pointer; }
   small { opacity: .75; } li { overflow-wrap: anywhere; }
   [role=alert] { color: light-dark(#b00020, #ff8a9a); }
+  #error:not(:empty) { position: sticky; top: 0; z-index: 1; margin: 0; padding: .75em 1em; background: #b3261e; color: #fff; border-radius: 4px; }
 </style>
 <h1>Pengaturan Broswer</h1>
+<p><small id="version"></small></p>
 <p role="alert" id="error"></p>
 <form id="memory">
   <h2>Hemat RAM dan baterai</h2>

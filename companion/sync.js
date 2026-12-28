@@ -1,9 +1,11 @@
 async function call(path, body) {
-  const { result, error } = await chrome.runtime.sendMessage({ call: path, body });
-  if (error) throw new Error(error);
+  const late = new Promise((_, fail) => setTimeout(() => fail(new Error(`Broswer tidak menjawab (${path})`)), 20000));
+  const { result, error } = await Promise.race([chrome.runtime.sendMessage({ call: path, body }), late]);
+  if (error) throw new Error(`${error} (${path})`);
   return result;
 }
 
+const showError = (e) => ($("error").textContent = `Gagal: ${e.message}`);
 const $ = (id) => document.getElementById(id);
 const add = (parent, tag, text) => {
   const element = parent.appendChild(document.createElement(tag));
@@ -69,12 +71,13 @@ async function show() {
 
 async function run(action) {
   document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  $("error").textContent = "";
   try {
     await action();
     await chrome.runtime.sendMessage("sync");
     await show();
   } catch (e) {
-    $("error").textContent = e.message;
+    showError(e);
   }
   document.querySelectorAll("button").forEach((b) => (b.disabled = false));
 }
@@ -158,5 +161,6 @@ $("now").addEventListener("click", () => run(async () => {}));
 $("off").addEventListener("click", () => {
   if (confirm("Matikan sinkronisasi di perangkat ini? Bookmark di browser ini tetap ada.")) run(() => call("sync/disable"));
 });
-showImport().catch((e) => ($("error").textContent = e.message));
-show().catch((e) => ($("error").textContent = e.message));
+$("version").textContent = `Versi ${chrome.runtime.getManifest().version}`;
+showImport().catch(showError);
+show().catch(showError);

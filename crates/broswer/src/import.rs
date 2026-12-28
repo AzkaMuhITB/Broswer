@@ -75,7 +75,14 @@ pub fn find_in(path: &str) -> Result<Vec<Profile>, String> {
     let mut found = profiles("Pilihan sendiri", folder);
     found.retain(|p| id.is_none_or(|id| p.id == id));
     if found.is_empty() {
-        return Err(format!("tidak ada profil browser di {}", path.display()));
+        let reason = match fs::read_dir(folder) {
+            Err(e) => format!("folder tidak bisa dibaca: {e}"),
+            Ok(_) => match fs::metadata(path.join("Preferences")) {
+                Err(e) => format!("berkas Preferences tidak bisa dibaca: {e}"),
+                Ok(_) => "isinya bukan profil browser".into(),
+            },
+        };
+        return Err(format!("tidak ada profil browser di {}: {reason}", path.display()));
     }
     Ok(found)
 }
