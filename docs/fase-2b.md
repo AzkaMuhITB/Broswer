@@ -97,7 +97,7 @@ Chromium menyimpan service worker ekstensi per alamat. Pada profil yang pernah m
 
 ## Impor dari Chrome
 
-Ekstensi yang dicentang ditulis ke preferensi profil `extensions.install.initiallist`, yaitu daftar pemasangan awal milik Chromium 160. Chromium mengunduhnya dari Web Store, memasangnya dalam keadaan nonaktif, dan menampilkan dialog izin sebelum aktif. Jalur registri tidak dipakai karena kuncinya sama dengan milik Chrome asli. ID tidak pernah dihapus dari daftar, karena Chromium akan mencopot ekstensinya. Dijaga oleh gate `impor_ekstensi`.
+Ekstensi yang dicentang ditulis ke preferensi profil `extensions.install.initiallist`, yaitu daftar pemasangan awal milik Chromium 160. Chromium mengunduhnya dari Web Store, dan memasangnya dalam keadaan nonaktif. Pengaktifan lewat `chrome.management.setEnabled` tidak memunculkan dialog izin Chromium, jadi halaman pengaturan menampilkan izinnya (`getPermissionWarningsById`) di samping tombol Aktifkan. Jalur registri tidak dipakai karena kuncinya sama dengan milik Chrome asli. ID tidak pernah dihapus dari daftar, karena Chromium akan mencopot ekstensinya. Dijaga oleh gate `impor_ekstensi`.
 
 Tombol di halaman pengaturan menyalin bookmark dari profil Chrome di komputer yang sama (`Bookmarks` dan `AccountBookmarks`) dan menampilkan ekstensi Web Store yang belum terpasang. Sekali jalan, bukan sinkronisasi. Bookmark dengan judul dan alamat sama di folder yang sama dilewati, jadi impor bisa diulang. Kata sandi dan riwayat tidak dibaca. Kodenya di `crates/broswer/src/import.rs`.
 

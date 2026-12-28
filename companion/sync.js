@@ -175,13 +175,17 @@ async function showProgress(row, late) {
   const found = await chrome.management.get(id).catch(() => null);
   const state = found?.enabled ? "on" : found ? "off" : late ? "none" : "wait";
   if (row.dataset.state === state) return state !== "wait";
+  // setEnabled() tidak menampilkan dialog izin untuk pengaktifan pertama, jadi
+  // izinnya harus terlihat di sini sebelum tombolnya ada.
+  const warnings = state === "off" ? await chrome.management.getPermissionWarningsById(id) : [];
   row.dataset.state = state;
   const status = row.lastElementChild;
   status.replaceChildren({ on: "Aktif", off: "", none: "Tidak bisa otomatis. ", wait: "Mengunduh…" }[state]);
+  row.querySelector("small")?.remove();
   if (state === "off") {
+    add(row.firstElementChild, "small", warnings.length ? `Izin: ${warnings.join("; ")}` : "Tidak meminta izin khusus.");
     const button = add(status, "button", "Aktifkan");
     button.type = "button";
-    // Chromium menampilkan izinnya dan meminta persetujuan.
     button.addEventListener("click", () => chrome.management.setEnabled(id, true).then(
       () => showProgress(row, true),
       (e) => console.warn("aktifkan:", e.message),

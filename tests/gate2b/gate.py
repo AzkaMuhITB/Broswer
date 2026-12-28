@@ -412,7 +412,7 @@ def check_update(ev, app):
 
 @gate("impor_ekstensi")
 def check_import_extensions(ev, app):
-    """Ekstensi asli dari Web Store: terpasang nonaktif, lalu aktif hanya setelah disetujui di dialog Chromium."""
+    """Ekstensi asli dari Web Store: terpasang nonaktif dengan izin terlihat, lalu aktif hanya setelah tombolnya ditekan."""
     wanted = {"ddkjiahejlhfcafbddmgiahcphecmpfh": "uBlock Origin Lite", "eimadpbcbfnmbkopoojfekhnkhdbieeh": "Dark Reader"}
     profile, local = new_profile(), new_profile()
     source = local / "Google" / "Chrome" / "User Data" / "Default"
@@ -448,18 +448,9 @@ def check_import_extensions(ev, app):
         shot("2b_ekstensi_terpasang")
         ev["baris"] = b.js(t, rows)
         ev["galat"] = b.js(t, "document.getElementById('error').textContent")
-        ev["tombol_terpasang"] = [n for n, _ in uia_buttons(b) if n][:60]
-        ev["persetujuan"] = []
         for ext in wanted:
-            b.js(t, f"document.querySelector('[data-id={ext}] button')?.click()")
-            time.sleep(4)
-            buttons = uia_buttons(b)
-            ev["persetujuan"].append([n for n, _ in buttons if "nable" in n or "dd ext" in n])
-            shot(f"2b_setujui_{ext[:4]}")
-            button = next((c for n, c in buttons if n in ("Enable extension", "Add extension", "Enable")), None)
-            if button:
-                button.click_input()
-            time.sleep(4)
+            b.js(t, f"document.querySelector('[data-id={ext}] button').click()")
+        time.sleep(4)
         ev["setelah_disetujui"] = b.js(t, state)
         ev["baris_akhir"] = b.js(t, rows)
     finally:
@@ -471,7 +462,7 @@ def check_import_extensions(ev, app):
         ev["setelah_buka_ulang"] = b.js(t, state)
     finally:
         close(b, profile, "impor ekstensi 2")
-    return (all(x and not x[1] for x in ev["terpasang"]) and all(x and x[1] for x in ev["setelah_disetujui"])
+    return (all("Izin: " in row for row in ev["baris"]) and all(x and not x[1] for x in ev["terpasang"]) and all(x and x[1] for x in ev["setelah_disetujui"])
             and all(x and x[1] for x in ev["setelah_buka_ulang"]) and not ev["galat"])
 
 

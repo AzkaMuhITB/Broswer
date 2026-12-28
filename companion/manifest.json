@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Broswer",
   "description": "Sinkronisasi dan manajer memori bawaan Broswer.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6mAnj7+5s5jFr5FbLUqPhefA24DA+Y5+5CI9H9ey9rfbTLipgKd1ScIs2NpGI+kLHooTImc5C04PuxT8haPS6MWqMJzq5/5dGHYrhmEFMZ7kO/73zLeuAtqWIGVeQfKBCDZTDk1Vy0AY7G3vIAbqUMhGcyXZELP5TvZahX/XRst+KQnnvWe0ikacjbW88A5SBif0L4IDPfEw4Nev56O5EDGGgJqrBeRqyvfI427CQNAgfd3Gd9G5eUt6M8YPFb1/aY7GCIwYsJJUL++FWaWknxHGgX4U7frD0Al1vTfjuYtfbSSyRZZr3FdqplAzO0+VApLuUtIwv2Tebo37BsTGWQIDAQAB",
   "incognito": "not_allowed",
   "permissions": ["alarms", "bookmarks", "contextMenus", "declarativeNetRequest", "management", "readingList", "scripting", "storage", "system.memory", "tabs"],
